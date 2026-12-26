@@ -2,6 +2,7 @@
 
 use scraper::{Html, Selector};
 
+use super::{largest_srcset, text_of};
 use crate::jkanime::search::SearchResult;
 use crate::jkanime::{JkClient, JkError, Result, Site};
 
@@ -73,33 +74,6 @@ pub fn parse_search(html: &str) -> Vec<SearchResult> {
             })
         })
         .collect()
-}
-
-/// La URL de mayor tamaño de un `srcset` (`url 100w, url 240w`).
-fn largest_srcset(srcset: &str) -> Option<String> {
-    srcset
-        .split(',')
-        .filter_map(|part| {
-            let mut it = part.split_whitespace();
-            let url = it.next()?;
-            let width = it
-                .next()
-                .and_then(|w| w.trim_end_matches('w').parse::<u32>().ok())
-                .unwrap_or(0);
-            Some((width, url.to_string()))
-        })
-        .max_by_key(|(w, _)| *w)
-        .map(|(_, url)| url)
-}
-
-fn text_of(e: &scraper::ElementRef) -> Option<String> {
-    let t = e
-        .text()
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    (!t.is_empty()).then_some(t)
 }
 
 /// Busca una página de resultados. Una página inexistente (404) devuelve lista vacía.

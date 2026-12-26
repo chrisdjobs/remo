@@ -108,6 +108,17 @@ async fn video_source(
     jkanime::episode::fetch_video_source(&client, &anime_url, number, is_movie).await
 }
 
+// ------------------------------------------------------------------ pelisforte
+
+/// Ficha de una película de PelisForte (datos, opciones y enlaces de descarga).
+#[tauri::command]
+async fn pelis_info(
+    client: State<'_, JkClient>,
+    url: String,
+) -> Result<pelisforte::movie::PelisInfo, JkError> {
+    pelisforte::movie::fetch_movie(&client, &url).await
+}
+
 // ------------------------------------------------------------------ youtube
 
 /// Ficha de un vídeo o de una playlist de YouTube (título, portada, vídeos).
@@ -590,6 +601,7 @@ pub fn run() {
             search,
             anime,
             video_source,
+            pelis_info,
             youtube_info,
             enqueue_youtube_downloads,
             youtube_items_on_disk,

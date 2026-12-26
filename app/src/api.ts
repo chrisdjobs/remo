@@ -73,6 +73,29 @@ export type YtInfo = {
 
 export type YtOnDisk = { url: string; path: string };
 
+/** Servidor de una opción de PelisForte (solo Vidara y Okhd se pueden resolver). */
+export type PelisServerKind = "vidara" | "okhd" | "byse" | "content" | "other";
+export type PelisOption = {
+  number: number;
+  language: string;
+  server: string;
+  kind: PelisServerKind;
+  url: string;
+};
+export type PelisDownload = { server: string; language: string; quality: string; url: string };
+export type PelisInfo = {
+  url: string;
+  title: string;
+  year: number | null;
+  image: string | null;
+  tmdb: number | null;
+  duration: string | null;
+  /** Id del vídeo de YouTube del tráiler. */
+  trailer: string | null;
+  options: PelisOption[];
+  downloads: PelisDownload[];
+};
+
 /** Sitios activos en los ajustes (jkanime siempre lo está; YouTube y PelisForte por defecto). */
 export const enabledSites = (s: Settings | null): Site[] =>
   SITES.filter((x) =>
@@ -157,6 +180,7 @@ export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   search: (source: Site, query: string, page = 1) => invoke<SearchResult[]>("search", { source, query, page }),
   anime: (url: string) => invoke<AnimeInfo>("anime", { url }),
+  pelisInfo: (url: string) => invoke<PelisInfo>("pelis_info", { url }),
   getSettings: () => invoke<Settings>("get_settings"),
   setSettings: (settings: Settings) => invoke<Settings>("set_settings", { settings }),
   enqueueDownloads: (args: {

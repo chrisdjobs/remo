@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use remo_lib::jkanime::Site;
+use remo_lib::pelisforte::movie::{self, ServerKind};
 use remo_lib::pelisforte::search;
 
 fn fixture(name: &str) -> String {
@@ -83,6 +84,91 @@ fn site_from_url() {
         Some(Site::Pelisforte)
     );
     assert_eq!(Site::from_url("https://example.com/"), None);
+}
+
+// ---------------------------------------------------------------- ficha
+
+#[test]
+fn movie_page_fields() {
+    let info = movie::parse_movie(
+        &fixture("peli-movie.html"),
+        "https://www2.pelisforte.se/pelicula/la-odisea-2026-1794173400",
+    )
+    .unwrap();
+    assert_eq!(info.title, "La Odisea");
+    assert_eq!(info.year, Some(2026));
+    assert_eq!(info.tmdb, Some(8.0));
+    assert_eq!(info.duration.as_deref(), Some("2h 53m"));
+    assert_eq!(
+        info.image.as_deref(),
+        Some(
+            "https://www2.pelisforte.se/wp-content/uploads/2026/11/sRxbUe5FB25Gde0e2FnwwSckpXb.jpg"
+        )
+    );
+    assert_eq!(info.trailer.as_deref(), Some("8un_UztYsw0"));
+    assert_eq!(
+        info.url,
+        "https://www2.pelisforte.se/pelicula/la-odisea-2026-1794173400"
+    );
+}
+
+#[test]
+fn movie_options() {
+    let info = movie::parse_movie(
+        &fixture("peli-movie.html"),
+        "https://www2.pelisforte.se/pelicula/la-odisea-2026-1794173400",
+    )
+    .unwrap();
+    assert_eq!(info.options.len(), 9);
+    // Español Latino: Byse, Vidara, Okhd
+    assert_eq!(info.options[0].number, 1);
+    assert_eq!(info.options[0].language, "Español Latino");
+    assert_eq!(info.options[0].server, "Byse");
+    assert_eq!(info.options[0].kind, ServerKind::Byse);
+    assert!(info.options[0].url.starts_with("https://mp4.nu/?h="));
+    assert_eq!(info.options[1].number, 2);
+    assert_eq!(info.options[1].server, "Vidara");
+    assert_eq!(info.options[1].kind, ServerKind::Vidara);
+    assert_eq!(info.options[2].server, "Okhd");
+    assert_eq!(info.options[2].kind, ServerKind::Okhd);
+    // Castellano: Content, Vidara, Okhd
+    assert_eq!(info.options[3].number, 4);
+    assert_eq!(info.options[3].language, "Castellano");
+    assert_eq!(info.options[3].server, "Content");
+    assert_eq!(info.options[3].kind, ServerKind::Content);
+    assert_eq!(info.options[4].server, "Vidara");
+    // Subtitulado: Byse, Vidara, Okhd
+    assert_eq!(info.options[6].number, 7);
+    assert_eq!(info.options[6].language, "Subtitulado");
+    assert_eq!(info.options[6].server, "Byse");
+    assert_eq!(info.options[8].number, 9);
+    assert_eq!(info.options[8].server, "Okhd");
+    // Cada opción tiene su propia URL
+    let urls: std::collections::BTreeSet<&str> =
+        info.options.iter().map(|o| o.url.as_str()).collect();
+    assert_eq!(urls.len(), 9);
+}
+
+#[test]
+fn movie_download_links() {
+    let info = movie::parse_movie(
+        &fixture("peli-movie.html"),
+        "https://www2.pelisforte.se/pelicula/la-odisea-2026-1794173400",
+    )
+    .unwrap();
+    assert_eq!(info.downloads.len(), 6);
+    assert_eq!(info.downloads[0].server, "Megaup");
+    assert_eq!(info.downloads[0].language, "Español Latino");
+    assert_eq!(info.downloads[0].quality, "1080-HD");
+    assert!(
+        info.downloads[0]
+            .url
+            .starts_with("https://mp4.nu/download.php?h=")
+    );
+    assert_eq!(info.downloads[1].server, "1fichier");
+    assert_eq!(info.downloads[1].language, "Español Latino");
+    assert_eq!(info.downloads[2].language, "Castellano");
+    assert_eq!(info.downloads[5].language, "Subtitulado");
 }
 
 #[test]
