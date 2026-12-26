@@ -1,5 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="300" height="64" viewBox="0 0 300 64" role="img" aria-label="PelisForte">
-  <rect x="0" y="8" width="48" height="48" rx="12" fill="#E50914"/>
-  <path d="M19 20 L37 32 L19 44 Z" fill="#FFFFFF"/>
+  <rect x="0" y="8" width="48" height="48" rx="12" fill="#E8590C"/>
+  <rect x="11" y="26" width="26" height="18" rx="2.5" fill="#FFFFFF"/>
+  <rect x="11" y="16" width="26" height="7" rx="2" fill="#FFFFFF"/>
+  <path d="M14 16 L19 16 L17 23 L12 23 Z" fill="#E8590C"/>
+  <path d="M23 16 L28 16 L26 23 L21 23 Z" fill="#E8590C"/>
+  <path d="M32 16 L37 16 L35 23 L30 23 Z" fill="#E8590C"/>
+  <path d="M21 30 L29 35 L21 40 Z" fill="#E8590C"/>
   <text x="62" y="43" fill="#FFFFFF" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="32" font-weight="600">PelisForte</text>
 </svg>

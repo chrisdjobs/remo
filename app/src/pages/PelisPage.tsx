@@ -162,6 +162,10 @@ export default function PelisPage({ result, jobs, onBack, onQueued }: Props) {
   if (!info) return <Loading label={`Cargando ${result.title}…`} />;
 
   const name = movieName(info.title, info.year);
+  // Idiomas que solo tienen enlaces externos (sin opción del reproductor)
+  const linkOnlyLanguages = [...new Set(info.downloads.map((d) => d.language))].filter(
+    (l) => !languages.includes(l),
+  );
   const meta = [
     info.year != null ? String(info.year) : null,
     info.duration,
@@ -239,7 +243,15 @@ export default function PelisPage({ result, jobs, onBack, onQueued }: Props) {
                   <Dropdown
                     style={{ minWidth: "120px" }}
                     disabled={!canDownload || loadingQualities || !qualities || qualities.length === 0}
-                    value={loadingQualities ? "Cargando…" : quality ? quality.label : "—"}
+                    value={
+                      loadingQualities
+                        ? "Cargando…"
+                        : quality
+                          ? quality.label
+                          : option && !canDownload
+                            ? "No disponible"
+                            : "—"
+                    }
                     selectedOptions={quality ? [String(quality.height)] : []}
                     onOptionSelect={(_, d) => d.optionValue && setHeight(Number(d.optionValue))}
                   >
@@ -255,7 +267,13 @@ export default function PelisPage({ result, jobs, onBack, onQueued }: Props) {
               {option && !canDownload && (
                 <MessageBar intent="info">
                   <MessageBarBody>
-                    La opción {option.server} todavía no se puede descargar. Elige una de Vidara u Okhd.
+                    En {language} esta película solo tiene{" "}
+                    {current.length === 1
+                      ? `la opción ${option.server}`
+                      : `las opciones ${current.map((o) => o.server).join(", ")}`}
+                    , que Remo todavía no puede descargar: por ahora solo funcionan Vidara y Okhd.
+                    {info.downloads.length > 0 &&
+                      " Si hay enlaces en «Descargar enlaces» abajo, puedes abrirlos en tu navegador."}
                   </MessageBarBody>
                 </MessageBar>
               )}
@@ -268,6 +286,12 @@ export default function PelisPage({ result, jobs, onBack, onQueued }: Props) {
                 <MessageBar intent="warning">
                   <MessageBarBody>Esta opción no tiene calidades disponibles.</MessageBarBody>
                 </MessageBar>
+              )}
+              {linkOnlyLanguages.length > 0 && (
+                <Text size={200} className={styles.hint}>
+                  «{linkOnlyLanguages.join(", ")}» {linkOnlyLanguages.length === 1 ? "no tiene" : "no tienen"} opción
+                  del reproductor; en «Descargar enlaces» (abajo) hay enlaces externos que se abren en tu navegador.
+                </Text>
               )}
             </>
           )}
