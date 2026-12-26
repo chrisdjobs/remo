@@ -108,6 +108,19 @@ impl Settings {
                     .unwrap_or_else(|| jk_dir.join("YouTube")),
                 jellyfin_layout: false,
             });
+
+        // PelisForte: activo por defecto, en su carpeta hermana "Peliculas" y sin formato
+        // Jellyfin (cada película va en su propia carpeta: "Título (Año)/Título (Año).mp4").
+        self.sources
+            .entry(Site::Pelisforte)
+            .or_insert_with(|| SourceSettings {
+                enabled: true,
+                library_dir: jk_dir
+                    .parent()
+                    .map(|p| p.join("Peliculas"))
+                    .unwrap_or_else(|| jk_dir.join("Peliculas")),
+                jellyfin_layout: false,
+            });
         self
     }
 

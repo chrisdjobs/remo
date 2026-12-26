@@ -18,11 +18,12 @@ const useStyles = makeStyles({
 
 type Props = { site: Site; height?: number; className?: string };
 
-// Los logos de jkanime/hentaijk son PNG; YouTube se dibuja en SVG (texto nítido).
+// Los logos de jkanime/hentaijk son PNG; YouTube y PelisForte se dibujan en SVG (texto nítido).
 const EXT: Record<Site, "png" | "svg"> = {
   jkanime: "png",
   hentaijk: "png",
   youtube: "svg",
+  pelisforte: "svg",
 };
 
 export default function SourceLogo({ site, height = 16, className }: Props) {

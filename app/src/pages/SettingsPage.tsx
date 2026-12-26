@@ -100,7 +100,9 @@ export default function SettingsPage({ settings, onSettingsChange, tools, onTool
                     ? "Contenido para adultos (+18). Al activarlo aparece en el selector de la búsqueda."
                     : id === "youtube"
                       ? "Vídeos y playlists de YouTube en MP4 o solo audio. Al activarlo aparece en el selector de la búsqueda."
-                      : undefined
+                      : id === "pelisforte"
+                        ? "Películas en español latino, castellano o subtituladas. Al activarlo aparece en el selector de la búsqueda."
+                        : undefined
                 }
               >
                 <Switch label={name} checked={src.enabled} onChange={(_, d) => saveSource(id, { enabled: d.checked })} />
@@ -122,7 +124,7 @@ export default function SettingsPage({ settings, onSettingsChange, tools, onTool
                     </Button>
                   </div>
                 </Field>
-                {id !== "youtube" && (
+                {id !== "youtube" && id !== "pelisforte" && (
                   <Field
                     hint={
                       src.jellyfin_layout
@@ -141,6 +143,11 @@ export default function SettingsPage({ settings, onSettingsChange, tools, onTool
                   <Text size={200} className={styles.sourceHint}>
                     Se guarda como &lt;carpeta&gt;/&lt;Vídeo&gt;.mp4 (o .mp3). Las playlists, en una carpeta propia
                     con el nombre de la lista.
+                  </Text>
+                )}
+                {id === "pelisforte" && (
+                  <Text size={200} className={styles.sourceHint}>
+                    Se guarda como &lt;carpeta&gt;/&lt;Título (Año)&gt;/&lt;Título (Año)&gt;.mp4.
                   </Text>
                 )}
               </>

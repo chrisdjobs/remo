@@ -15,7 +15,7 @@ use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 
 /// Sitios que la app sabe leer. jkanime y hentaijk usan la misma plataforma; YouTube
-/// se lee con `yt-dlp` (búsqueda, ficha y descarga).
+/// se lee con `yt-dlp` (búsqueda, ficha y descarga); PelisForte es solo de películas.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
 )]
@@ -27,16 +27,24 @@ pub enum Site {
     Hentaijk,
     /// YouTube (vídeos y playlists); activo por defecto.
     Youtube,
+    /// PelisForte (películas); activo por defecto.
+    Pelisforte,
 }
 
 impl Site {
-    pub const ALL: [Site; 3] = [Site::Jkanime, Site::Hentaijk, Site::Youtube];
+    pub const ALL: [Site; 4] = [
+        Site::Jkanime,
+        Site::Hentaijk,
+        Site::Youtube,
+        Site::Pelisforte,
+    ];
 
     pub fn base_url(self) -> &'static str {
         match self {
             Site::Jkanime => "https://jkanime.net",
             Site::Hentaijk => "https://hentaijk.com",
             Site::Youtube => "https://www.youtube.com",
+            Site::Pelisforte => "https://www2.pelisforte.se",
         }
     }
 
@@ -59,6 +67,10 @@ impl Site {
             "youtube.com" | "youtu.be" | "music.youtube.com" | "youtube-nocookie.com"
         ) {
             return Some(Site::Youtube);
+        }
+        // PelisForte usa subdominios (www2, www…): vale cualquier host del dominio
+        if host == "pelisforte.se" || host.ends_with(".pelisforte.se") {
+            return Some(Site::Pelisforte);
         }
         Site::ALL
             .into_iter()

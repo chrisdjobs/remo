@@ -2,11 +2,12 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /** Sitios que sabe leer el núcleo (jkanime y hentaijk son la misma plataforma). */
-export type Site = "jkanime" | "hentaijk" | "youtube";
+export type Site = "jkanime" | "hentaijk" | "youtube" | "pelisforte";
 export const SITES: { id: Site; name: string; adult: boolean }[] = [
   { id: "jkanime", name: "jkanime", adult: false },
   { id: "hentaijk", name: "HentaiJK", adult: true },
   { id: "youtube", name: "YouTube", adult: false },
+  { id: "pelisforte", name: "PelisForte", adult: false },
 ];
 export const siteName = (s: Site) => SITES.find((x) => x.id === s)?.name ?? s;
 /** Sitio de una URL de ficha o episodio (las descargas solo guardan la URL). */
@@ -15,7 +16,9 @@ export const siteFromUrl = (url: string): Site =>
     ? "youtube"
     : /^https?:\/\/(www\.)?hentaijk\.com\//i.test(url)
       ? "hentaijk"
-      : "jkanime";
+      : /^https?:\/\/([a-z0-9-]+\.)?pelisforte\.se\//i.test(url)
+        ? "pelisforte"
+        : "jkanime";
 
 export type SearchResult = {
   source: Site;
@@ -70,11 +73,13 @@ export type YtInfo = {
 
 export type YtOnDisk = { url: string; path: string };
 
-/** Sitios activos en los ajustes (jkanime siempre lo está; YouTube por defecto). */
+/** Sitios activos en los ajustes (jkanime siempre lo está; YouTube y PelisForte por defecto). */
 export const enabledSites = (s: Settings | null): Site[] =>
-  SITES.filter((x) => (x.id === "jkanime" ? true : (s?.sources[x.id]?.enabled ?? x.id === "youtube"))).map(
-    (x) => x.id,
-  );
+  SITES.filter((x) =>
+    x.id === "jkanime"
+      ? true
+      : (s?.sources[x.id]?.enabled ?? (x.id === "youtube" || x.id === "pelisforte")),
+  ).map((x) => x.id);
 
 /** Un anime encontrado en la carpeta de la biblioteca de una fuente. */
 export type LibraryAnime = {

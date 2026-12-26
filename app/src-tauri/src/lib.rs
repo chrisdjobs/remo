@@ -2,6 +2,7 @@ pub mod catalog;
 pub mod download;
 pub mod jkanime;
 pub mod library;
+pub mod pelisforte;
 pub mod settings;
 pub mod tools;
 mod tray;
@@ -85,6 +86,9 @@ async fn search(
     }
     if source == Site::Youtube {
         return youtube::search(&query, page.unwrap_or(1)).await;
+    }
+    if source == Site::Pelisforte {
+        return pelisforte::search::search(&client, &query, page.unwrap_or(1)).await;
     }
     jkanime::search::search(&client, source, &query, page.unwrap_or(1)).await
 }

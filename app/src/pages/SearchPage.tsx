@@ -134,7 +134,13 @@ export default function SearchPage({ sources, request, onOpen }: Props) {
         <Input
           style={{ flex: 1 }}
           contentBefore={<SearchRegular />}
-          placeholder={source === "youtube" ? "Buscar en YouTube o pegar un enlace…" : "Nombre del anime…"}
+          placeholder={
+            source === "youtube"
+              ? "Buscar en YouTube o pegar un enlace…"
+              : source === "pelisforte"
+                ? "Título de la película…"
+                : "Nombre del anime…"
+          }
           value={query}
           onChange={(_, d) => setQuery(d.value)}
           autoFocus
