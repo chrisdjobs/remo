@@ -5,6 +5,10 @@ pausa/reanudar, reintentos automáticos, notificaciones, bandeja, formato Jellyf
 1.2.0: varias fuentes de la plataforma de jkanime (jkanime y HentaiJK, cada una con su biblioteca) y
 sección **Biblioteca**, que lee las carpetas de descarga y completa portadas y enlaces en un índice
 propio (`library.json` en los datos de la app, nunca en la carpeta de la biblioteca).
+Después se añadieron **YouTube** (vídeos y listas en MP4 o solo audio, con el `yt-dlp` de la app) y
+**PelisForte** (películas en español latino, castellano o subtituladas: las opciones de Vidara y Okhd
+se resuelven en cada intento y las calidades salen del máster HLS; Byse y Content se muestran como
+no disponibles, y los enlaces Megaup/1fichier se abren en el navegador), cada una con su biblioteca.
 
 ## Objetivo
 
@@ -49,14 +53,16 @@ remo/
         ├── tauri.conf.json
         ├── binaries/      yt-dlp y ffmpeg por plataforma (descargados en CI, no versionados)
         └── src/
-            ├── main.rs        arranque de Tauri y registro de comandos
-            ├── commands.rs    funciones que llama la interfaz
+            ├── main.rs        arranque de Tauri
+            ├── lib.rs         registro de comandos (finos; la lógica vive en los módulos)
             ├── jkanime/       el scraper (módulo aislado)
             │   ├── search.rs      búsqueda y paginación
             │   ├── anime.rs       ficha: tipo, nº de episodios, API de episodios
             │   ├── episode.rs     cadena de fuentes de vídeo
+            ├── pelisforte/    películas: búsqueda, ficha, opciones y resolución (Vidara, Okhd)
+            ├── youtube.rs     búsqueda y ficha con yt-dlp (vídeos, listas, MP4 o audio)
             ├── download.rs    cola de descargas con yt-dlp
-            ├── history.rs     historial compartido con el script
+            ├── catalog.rs     índice y lectura de la biblioteca
             ├── library.rs     rutas y nombres estilo Jellyfin
             └── settings.rs    ajustes de la app
 ```
@@ -82,6 +88,8 @@ remo/
 2. **Anime**: póster, tipo, número de episodios, último visto (del historial compartido) y lista de episodios con botones *Reproducir* / *Descargar*, más *Descargar temporada*.
 3. **Descargas**: cola con progreso, velocidad, tiempo restante, pausar/cancelar, y el resumen final que ya da el script (descargados / ya existentes / fallidos).
 4. **Ajustes**: carpeta de descargas, descargas simultáneas, reproductor (mpv externo o integrado), idioma y comprobación de actualizaciones.
+5. **Película (PelisForte)**: póster, idioma, opción (servidor) y calidad real; la descarga va a la cola con la opción resuelta en cada intento, y la tabla de enlaces de descarga solo los abre en el navegador.
+6. **YouTube**: vídeo o lista, MP4 (hasta una altura) o solo audio (MP3/M4A).
 
 Mensajes de error claros con el mismo criterio que el script v1.5:
 "jkanime no responde" frente a "la web cambió, actualiza la app".

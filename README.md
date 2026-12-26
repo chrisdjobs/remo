@@ -33,13 +33,14 @@ The `.sig` files that accompany each installer are signatures for automatic upda
 
 ### What it does
 
-- **Search** for an anime and see its page: episodes, type, quality and which ones you already have downloaded.
+- **Search** for an anime, a movie or a YouTube video and see its page: episodes or options, type, quality and which ones you already have downloaded.
 - **Download** single episodes or the whole season, with a **queue** that can be **paused and resumed** and that picks up again by itself when you reopen the app.
 - **Automatic retries** (after 1, 5 and 15 minutes) when the site fails, and a **notification** when it finishes.
 - **Tray icon**: if you close the window with downloads in progress, they keep going in the background.
 - **Library**: everything you have downloaded (including what was downloaded with the script), with covers, episodes, size and warnings about half-finished downloads.
 - **Optional Jellyfin layout** (`Season 01/<Anime> - S01E01.mp4`) and season detection from the title (*"Overlord II"* → series *Overlord*, season 2).
-- **Multiple sources**: jkanime and HentaiJK (+18 content, **disabled by default**), each with its own library folder.
+- **Multiple sources**, each with its own library folder: jkanime, HentaiJK (+18 content, **disabled by default**), YouTube (videos and playlists in MP4 or audio only) and PelisForte (movies).
+- **PelisForte movies**: choose language (Español Latino, Castellano or Subtitulado), player option and real quality (no *"Auto"*). Options on Vidara and Okhd download through the queue, resolving the option again on every attempt because their links expire; Byse and Content are listed as *no disponible*. The site's download links (Megaup, 1fichier…) appear in a table and only open in your browser. Movies are saved as `<library>/<Título (Año)>/<Título (Año)>.mp4`.
 - Light / dark theme with Fluent accent colors.
 
 ### First launch
@@ -97,7 +98,7 @@ Design and project phases: [`docs/app-tauri.md`](docs/app-tauri.md).
 
 It has not been tested on macOS or WSL.
 
-Remo (script and app) depends on the jkanime.net site: if the site changes its HTML, search or video extraction may stop working until the scraper is updated. In that case the script says so and suggests `remo -u`, and the app warns that *"the site seems to have changed"*.
+Remo (script and app) depends on the jkanime.net site: if the site changes its HTML, search or video extraction may stop working until the scraper is updated. In that case the script says so and suggests `remo -u`, and the app warns that *"the site seems to have changed"*. The app also reads YouTube (through `yt-dlp`) and PelisForte, with the same caveat: if their pages change, the app may need an update.
 
 ---
 
