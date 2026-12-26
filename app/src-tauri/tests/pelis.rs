@@ -3,7 +3,9 @@
 
 use std::path::Path;
 
+use remo_lib::catalog;
 use remo_lib::jkanime::Site;
+use remo_lib::library;
 use remo_lib::pelisforte::movie::{self, ServerKind};
 use remo_lib::pelisforte::{resolve, search};
 
@@ -296,6 +298,41 @@ fn yt_dlp_args_for_pelis_quality() {
     assert_eq!(
         args.last().map(String::as_str),
         Some("https://cdn.example/master.m3u8?t=1")
+    );
+}
+
+// ---------------------------------------------------------------- biblioteca
+
+#[test]
+fn library_folder_resolves_to_movie_page() {
+    // Carpeta que crea la descarga: "La Odisea (2026)" → búsqueda por "La Odisea"
+    let folder = library::movie_name("La Odisea", Some(2026));
+    let query = catalog::folder_query(&folder);
+    assert_eq!(query, "La Odisea");
+    let want = catalog::normalize_title(&query);
+    let results = search::parse_search(&fixture("peli-search.html"));
+    let hit = results
+        .iter()
+        .find(|r| catalog::normalize_title(&r.title) == want)
+        .expect("La Odisea en los resultados");
+    assert_eq!(
+        hit.url,
+        "https://www2.pelisforte.se/pelicula/la-odisea-2026-1794173400"
+    );
+    // La ficha da el título y la portada que se guardan en el índice
+    let info = movie::parse_movie(&fixture("peli-movie.html"), &hit.url).unwrap();
+    assert_eq!(info.title, "La Odisea");
+    assert_eq!(
+        info.image.as_deref(),
+        Some(
+            "https://www2.pelisforte.se/wp-content/uploads/2026/11/sRxbUe5FB25Gde0e2FnwwSckpXb.jpg"
+        )
+    );
+    // Sin los signos que Windows no admite, el título normalizado sigue coincidiendo
+    let folder = library::movie_name("Spider-Man: No Way Home", Some(2021));
+    assert_eq!(
+        catalog::normalize_title(&catalog::folder_query(&folder)),
+        catalog::normalize_title("Spider-Man: No Way Home")
     );
 }
 

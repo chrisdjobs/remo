@@ -456,7 +456,10 @@ async fn resolve_library_anime(
             // guarda como "Anehame Ore no…") y la búsqueda de la web no lo encuentra así:
             // si la consulta completa falla, se prueba con las primeras palabras
             for (i, q) in catalog::search_queries(&query).iter().enumerate() {
-                let mut results = jkanime::search::search(&client, source, q, 1).await?;
+                let mut results = match source {
+                    Site::Pelisforte => pelisforte::search::search(&client, q, 1).await?,
+                    _ => jkanime::search::search(&client, source, q, 1).await?,
+                };
                 let exact = results
                     .iter()
                     .position(|r| catalog::normalize_title(&r.title) == want);
@@ -475,14 +478,23 @@ async fn resolve_library_anime(
             (hit.url, hit.title)
         }
     };
-    let html = client.get_text(&url, None).await?;
-    let page = jkanime::anime::parse_anime_page(&html);
+    let (title, image) = match source {
+        Site::Pelisforte => {
+            let movie = pelisforte::movie::fetch_movie(&client, &url).await?;
+            (movie.title, movie.image)
+        }
+        _ => {
+            let html = client.get_text(&url, None).await?;
+            let page = jkanime::anime::parse_anime_page(&html);
+            (page.title.unwrap_or(title), page.image)
+        }
+    };
     let entry = catalog::IndexEntry {
         source,
         folder: name,
-        title: page.title.unwrap_or(title),
+        title,
         url,
-        image: page.image,
+        image,
     };
     index.record(entry.clone());
     Ok(Some(entry))
