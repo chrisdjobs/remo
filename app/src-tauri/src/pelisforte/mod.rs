@@ -5,6 +5,7 @@
 //! hacen las peticiones.
 
 pub mod movie;
+pub mod resolve;
 pub mod search;
 
 /// Texto de un elemento con los espacios normalizados.

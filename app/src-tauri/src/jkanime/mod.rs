@@ -95,6 +95,9 @@ pub enum JkError {
     /// La página llegó pero no tiene lo que esperamos: probablemente la web cambió.
     #[error("la web parece haber cambiado: {0}")]
     SiteChanged(String),
+    /// El servidor de una opción todavía no se puede resolver (Byse, Content…).
+    #[error("opción no soportada: {0}")]
+    Unsupported(String),
 }
 
 pub type Result<T> = std::result::Result<T, JkError>;
@@ -104,6 +107,8 @@ pub type Result<T> = std::result::Result<T, JkError>;
 #[derive(Clone)]
 pub struct JkClient {
     http: reqwest::Client,
+    /// Para leer la cabecera `Location` sin seguir la redirección.
+    no_redirect: reqwest::Client,
     retries: u32,
 }
 
@@ -116,7 +121,18 @@ impl JkClient {
             .timeout(Duration::from_secs(60))
             .build()
             .expect("configuración del cliente HTTP");
-        Self { http, retries: 3 }
+        let no_redirect = reqwest::Client::builder()
+            .user_agent(USER_AGENT)
+            .connect_timeout(Duration::from_secs(15))
+            .timeout(Duration::from_secs(60))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("configuración del cliente HTTP sin redirecciones");
+        Self {
+            http,
+            no_redirect,
+            retries: 3,
+        }
     }
 
     /// GET que devuelve el cuerpo como texto, con reintentos ante errores 5xx de red.
@@ -148,6 +164,71 @@ impl JkClient {
             url,
         )
         .await
+    }
+
+    /// POST con cuerpo JSON y `Referer` (API de Vidara).
+    pub async fn post_json<T: Serialize>(
+        &self,
+        url: &str,
+        referer: &str,
+        body: &T,
+    ) -> Result<String> {
+        self.send_text(
+            || {
+                self.http
+                    .post(url)
+                    .header(reqwest::header::REFERER, referer)
+                    .json(body)
+            },
+            url,
+        )
+        .await
+    }
+
+    /// GET sin seguir redirecciones: devuelve la URL de `Location` si la respuesta es
+    /// una redirección (3xx) y `None` en cualquier otro caso.
+    pub async fn get_location(&self, url: &str, referer: Option<&str>) -> Result<Option<String>> {
+        let mut last = String::new();
+        for attempt in 0..self.retries {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(800 * u64::from(attempt))).await;
+            }
+            let mut req = self.no_redirect.get(url);
+            if let Some(r) = referer {
+                req = req.header(reqwest::header::REFERER, r);
+            }
+            match req.send().await {
+                Ok(resp) => {
+                    let status = resp.status();
+                    if status.is_redirection() {
+                        let Some(location) = resp.headers().get(reqwest::header::LOCATION) else {
+                            return Ok(None);
+                        };
+                        let location = location
+                            .to_str()
+                            .map_err(|e| JkError::Unavailable(e.to_string()))?;
+                        let base = url::Url::parse(url).map_err(|e| {
+                            JkError::SiteChanged(format!("URL inválida {url}: {e}"))
+                        })?;
+                        let target = base
+                            .join(location)
+                            .map_err(|e| JkError::SiteChanged(format!("Location inválida: {e}")))?;
+                        return Ok(Some(target.to_string()));
+                    }
+                    if status.is_server_error() {
+                        last = format!("HTTP {} en {url}", status.as_u16());
+                        log::warn!("{last} (intento {})", attempt + 1);
+                        continue;
+                    }
+                    return Ok(None);
+                }
+                Err(e) => {
+                    last = crate::error_chain(&e);
+                    log::warn!("{url}: {last} (intento {})", attempt + 1);
+                }
+            }
+        }
+        Err(JkError::Unavailable(last))
     }
 
     async fn send_text(

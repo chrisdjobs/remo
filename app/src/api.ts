@@ -83,6 +83,9 @@ export type PelisOption = {
   url: string;
 };
 export type PelisDownload = { server: string; language: string; quality: string; url: string };
+/** Calidad real de una opción (el máster HLS ya no trae "Auto"). */
+export type PelisQuality = { label: string; height: number };
+export type PelisOptionInfo = { qualities: PelisQuality[] };
 export type PelisInfo = {
   url: string;
   title: string;
@@ -158,7 +161,7 @@ export type Job = {
 };
 
 // Error del scraper tal como lo serializa Rust (JkError)
-type JkError = { kind: "Unavailable" | "NotFound" | "SiteChanged"; detail: string };
+type JkError = { kind: "Unavailable" | "NotFound" | "SiteChanged" | "Unsupported"; detail: string };
 
 /** Mensaje claro para el usuario a partir de un error del núcleo. */
 export function errorMessage(e: unknown, site: Site): string {
@@ -171,6 +174,8 @@ export function errorMessage(e: unknown, site: Site): string {
       return `No se encontró la página en ${name}.`;
     case "SiteChanged":
       return `La web de ${name} parece haber cambiado y Remo necesita una actualización.`;
+    case "Unsupported":
+      return err.detail ?? `Esta opción de ${name} no está soportada todavía.`;
     default:
       return typeof e === "string" ? e : "Error inesperado.";
   }
@@ -181,6 +186,7 @@ export const api = {
   search: (source: Site, query: string, page = 1) => invoke<SearchResult[]>("search", { source, query, page }),
   anime: (url: string) => invoke<AnimeInfo>("anime", { url }),
   pelisInfo: (url: string) => invoke<PelisInfo>("pelis_info", { url }),
+  pelisOption: (optionUrl: string) => invoke<PelisOptionInfo>("pelis_option", { optionUrl }),
   getSettings: () => invoke<Settings>("get_settings"),
   setSettings: (settings: Settings) => invoke<Settings>("set_settings", { settings }),
   enqueueDownloads: (args: {

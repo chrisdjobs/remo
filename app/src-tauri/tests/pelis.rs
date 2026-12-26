@@ -5,7 +5,7 @@ use std::path::Path;
 
 use remo_lib::jkanime::Site;
 use remo_lib::pelisforte::movie::{self, ServerKind};
-use remo_lib::pelisforte::search;
+use remo_lib::pelisforte::{resolve, search};
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(
@@ -169,6 +169,98 @@ fn movie_download_links() {
     assert_eq!(info.downloads[1].language, "Español Latino");
     assert_eq!(info.downloads[2].language, "Castellano");
     assert_eq!(info.downloads[5].language, "Subtitulado");
+}
+
+// ---------------------------------------------------------------- resolver
+
+#[test]
+fn mp4_token_keeps_plus_signs() {
+    // El token es base64: `+` es parte del token, no un espacio de formulario
+    let token = "YUNUajB3bE4wNWFKZ0Zsc2lkdVFvUWsrUEY4bnlPRGlvZUM2Rjd0cnFsMDRaalZuZERhdTlL";
+    assert_eq!(
+        resolve::mp4_token(&format!("https://mp4.nu/?h={token}")),
+        Some(token.to_string())
+    );
+    assert_eq!(
+        resolve::mp4_token("https://mp4.nu/r.php?x=1&h=abc+def"),
+        Some("abc+def".to_string())
+    );
+    assert_eq!(resolve::mp4_token("https://mp4.nu/"), None);
+    assert_eq!(resolve::mp4_token("https://mp4.nu/?h="), None);
+}
+
+#[test]
+fn vidara_filecode_from_embed() {
+    assert_eq!(
+        resolve::vidara_filecode("https://vidara.to/e/tLaPSWPYQ6xRs"),
+        Some("tLaPSWPYQ6xRs".to_string())
+    );
+    assert_eq!(
+        resolve::vidara_filecode("https://vidara.to/api/stream"),
+        None
+    );
+    assert_eq!(resolve::vidara_filecode("https://vidara.to/e/"), None);
+}
+
+#[test]
+fn vidara_stream_json() {
+    let url = resolve::parse_vidara_stream(&fixture("vidara-stream.json")).unwrap();
+    assert_eq!(url, "https://cdn.example/hls/FALSO/master.m3u8?token=abc");
+    assert!(resolve::parse_vidara_stream("{}").is_err());
+    assert!(resolve::parse_vidara_stream("no es json").is_err());
+    assert!(resolve::parse_vidara_stream(r#"{"streaming_url":""}"#).is_err());
+}
+
+#[test]
+fn okhd_packer_unpacks_to_master() {
+    let html = fixture("okhd-embed.html");
+    let js = resolve::unpack_packer(&html).unwrap();
+    assert!(js.starts_with("jwplayer(\"vplayer\").setup({sources:[{file:\"https://"));
+    let expected = "https://w25iv97cec-tiktok-ads-sg.okhd.nu/hls2/02/00004/\
+ok6ahj8bpve7_,l,h,x,.urlset/master.m3u8?t=q5kht7UOrCLEVqsHidIrLEqlKbDrnFNFM5ZHtGeEBXw\
+&s=1798291442&e=43200&v=49280284&i=0.0&sp=0";
+    assert_eq!(resolve::extract_okhd_stream(&js).as_deref(), Some(expected));
+    assert_eq!(resolve::parse_okhd_embed(&html).as_deref(), Some(expected));
+    // Un HTML sin packer también se lee si trae el `file` directo
+    let direct = r#"<script>jwplayer("v").setup({sources:[{file:"https://cdn.example/master.m3u8"}]});</script>"#;
+    assert_eq!(
+        resolve::parse_okhd_embed(direct).as_deref(),
+        Some("https://cdn.example/master.m3u8")
+    );
+    assert_eq!(resolve::unpack_packer("<script>otra cosa</script>"), None);
+    assert_eq!(resolve::parse_okhd_embed("<html></html>"), None);
+}
+
+#[test]
+fn master_qualities_sorted_and_deduped() {
+    let v = resolve::parse_master_qualities(&fixture("vidara-master.m3u8"));
+    assert_eq!(
+        v.iter().map(|q| q.label.as_str()).collect::<Vec<_>>(),
+        ["1080p", "720p", "480p"]
+    );
+    assert_eq!(
+        v.iter().map(|q| q.height).collect::<Vec<_>>(),
+        [1080, 720, 480]
+    );
+    // Okhd trae además líneas I-FRAME con las mismas resoluciones: se ignoran
+    let o = resolve::parse_master_qualities(&fixture("okhd-master.m3u8"));
+    assert_eq!(
+        o.iter().map(|q| q.height).collect::<Vec<_>>(),
+        [1080, 720, 360]
+    );
+    assert_eq!(o[0].label, "1080p");
+    let repeated = "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1280x720\na\n\
+#EXT-X-STREAM-INF:RESOLUTION=1920x1080\nb\n\
+#EXT-X-STREAM-INF:RESOLUTION=1280x720\nc\n\
+#EXT-X-I-FRAME-STREAM-INF:RESOLUTION=3840x2160\n";
+    assert_eq!(
+        resolve::parse_master_qualities(repeated)
+            .iter()
+            .map(|q| q.height)
+            .collect::<Vec<_>>(),
+        [1080, 720]
+    );
+    assert!(resolve::parse_master_qualities("#EXTM3U\n").is_empty());
 }
 
 #[test]

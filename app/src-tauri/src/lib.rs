@@ -119,6 +119,15 @@ async fn pelis_info(
     pelisforte::movie::fetch_movie(&client, &url).await
 }
 
+/// Resuelve una opción de PelisForte y devuelve sus calidades reales.
+#[tauri::command]
+async fn pelis_option(
+    client: State<'_, JkClient>,
+    option_url: String,
+) -> Result<pelisforte::resolve::OptionInfo, JkError> {
+    pelisforte::resolve::option_info(&client, &option_url).await
+}
+
 // ------------------------------------------------------------------ youtube
 
 /// Ficha de un vídeo o de una playlist de YouTube (título, portada, vídeos).
@@ -602,6 +611,7 @@ pub fn run() {
             anime,
             video_source,
             pelis_info,
+            pelis_option,
             youtube_info,
             enqueue_youtube_downloads,
             youtube_items_on_disk,
