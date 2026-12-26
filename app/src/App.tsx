@@ -30,6 +30,7 @@ import DownloadsPage from "./pages/DownloadsPage";
 import SettingsPage from "./pages/SettingsPage";
 import LibraryPage from "./pages/LibraryPage";
 import YoutubePage from "./pages/YoutubePage";
+import PelisPage from "./pages/PelisPage";
 import { buildTheme, loadPrefs, savePrefs, type ThemePrefs } from "./theme";
 
 type Page = "buscar" | "biblioteca" | "descargas" | "ajustes";
@@ -133,10 +134,12 @@ export default function App() {
   // La búsqueda se conserva al entrar en un anime y volver
   const searchPage = <SearchPage sources={enabledSites(settings)} request={searchRequest} onOpen={setOpened} />;
   const animeOpen = (page === "buscar" && opened) || (page === "biblioteca" && libOpened);
-  // YouTube tiene su propia ficha (vídeo/playlist); el resto, la de jkanime
+  // Cada fuente tiene su ficha: YouTube (vídeo/playlist), PelisForte (película) o jkanime
   const detail = (r: SearchResult, onBack: () => void) =>
     r.source === "youtube" ? (
       <YoutubePage result={r} jobs={jobs} onBack={onBack} onQueued={() => setPage("descargas")} />
+    ) : r.source === "pelisforte" ? (
+      <PelisPage result={r} jobs={jobs} onBack={onBack} onQueued={() => setPage("descargas")} />
     ) : (
       <AnimePage result={r} jobs={jobs} onBack={onBack} onQueued={() => setPage("descargas")} />
     );
