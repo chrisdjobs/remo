@@ -11,7 +11,9 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use remo_lib::download::{DownloadManager, EpisodeRequest, Job, Status, YoutubeRequest};
+use remo_lib::download::{
+    DownloadManager, EpisodeRequest, Job, PelisJob, PelisRequest, Status, YoutubeRequest,
+};
 use remo_lib::jkanime::JkClient;
 use remo_lib::library::{self, Layout};
 use remo_lib::youtube::{AudioCodec, YtFormat, YtItem};
@@ -277,6 +279,7 @@ fn old_queue_entries_load_without_youtube_fields() {
     assert!(jobs[0].yt_format.is_none());
     assert!(jobs[0].video_url.is_none());
     assert!(jobs[0].video_title.is_none());
+    assert!(jobs[0].pelis.is_none());
 }
 
 #[test]
@@ -348,5 +351,79 @@ async fn youtube_jobs_have_their_own_paths_and_are_deduplicated() {
     for j in dm.jobs() {
         dm.cancel(app.handle(), j.id);
     }
+    let _ = std::fs::remove_dir_all(lib);
+}
+
+// ---------------------------------------------------------------- PelisForte
+
+fn pelis_request(option_url: &str) -> PelisRequest {
+    PelisRequest {
+        name: "La Odisea (2026)".into(),
+        url: "https://www2.pelisforte.se/pelicula/la-odisea-2026-1794173400".into(),
+        pelis: PelisJob {
+            option_url: option_url.into(),
+            language: "Español Latino".into(),
+            server: "Vidara".into(),
+            height: 1080,
+        },
+    }
+}
+
+#[tokio::test]
+async fn pelis_jobs_have_movie_path_and_are_deduplicated() {
+    let app = tauri::test::mock_app();
+    let dm = DownloadManager::new(1, JkClient::new(), None);
+    let lib = temp_library("pelis");
+    // Misma película dos veces en la misma cola: solo se encola una
+    let ids = dm.enqueue_pelis(
+        app.handle(),
+        &lib,
+        Layout::Simple,
+        vec![
+            pelis_request("https://mp4.nu/?h=TOKEN"),
+            pelis_request("https://mp4.nu/?h=OTRO"),
+        ],
+    );
+    assert_eq!(ids.len(), 1);
+    let job = dm.jobs().into_iter().find(|j| j.id == ids[0]).unwrap();
+    assert_eq!(job.anime, "La Odisea (2026)");
+    assert!(job.is_movie);
+    assert_eq!((job.season, job.episode), (1, 1));
+    assert!(
+        job.output
+            .ends_with("La Odisea (2026)/La Odisea (2026).mp4"),
+        "{}",
+        job.output.display()
+    );
+    let pelis = job.pelis.clone().expect("datos de PelisForte");
+    assert_eq!(pelis.option_url, "https://mp4.nu/?h=TOKEN");
+    assert_eq!(pelis.language, "Español Latino");
+    assert_eq!(pelis.server, "Vidara");
+    assert_eq!(pelis.height, 1080);
+    assert_eq!(job.label(), "La Odisea (2026)");
+    dm.cancel(app.handle(), ids[0]);
+    let _ = std::fs::remove_dir_all(lib);
+}
+
+#[tokio::test]
+async fn pelis_bad_option_fails_permanently() {
+    let app = tauri::test::mock_app();
+    let dm = DownloadManager::new(1, JkClient::new(), None);
+    let lib = temp_library("pelis-fail");
+    // Sin token, la resolución falla antes de hacer ninguna petición de red
+    let ids = dm.enqueue_pelis(
+        app.handle(),
+        &lib,
+        Layout::Simple,
+        vec![pelis_request("https://mp4.nu/")],
+    );
+    let job = wait_for(&dm, ids[0], 20, |s| matches!(s, Status::Failed { .. })).await;
+    match &job.status {
+        Status::Failed { message } => {
+            assert!(message.contains("opción sin token"), "mensaje: {message}")
+        }
+        other => panic!("debería fallar sin reintentar, está en {other:?}"),
+    }
+    assert_eq!(job.attempts, 1, "un fallo permanente no se reintenta");
     let _ = std::fs::remove_dir_all(lib);
 }

@@ -81,6 +81,15 @@ pub fn output_path(
     }
 }
 
+/// Nombre de carpeta y archivo de una película de PelisForte: "Título (Año)" (ya saneado).
+pub fn movie_name(title: &str, year: Option<u32>) -> String {
+    let raw = match year {
+        Some(year) => format!("{} ({year})", title.trim()),
+        None => title.trim().to_string(),
+    };
+    sanitize_filename(&raw)
+}
+
 /// Ruta de un vídeo de YouTube: suelto en la raíz de la biblioteca
 /// (`<carpeta>/<Título>.mp4`) o dentro de la carpeta de su playlist
 /// (`<carpeta>/<Playlist>/<01> - <Título>.mp4`). No usa temporadas: no es una serie.

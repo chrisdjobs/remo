@@ -128,6 +128,52 @@ async fn pelis_option(
     pelisforte::resolve::option_info(&client, &option_url).await
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PelisDownloadArgs {
+    /// URL de la ficha de la película.
+    url: String,
+    title: String,
+    #[serde(default)]
+    year: Option<u32>,
+    #[serde(default)]
+    image: Option<String>,
+    option: pelisforte::movie::PelisOption,
+    /// Altura de la calidad elegida.
+    height: u32,
+}
+
+/// Encola la descarga de una película de PelisForte con la opción y calidad elegidas.
+#[tauri::command]
+fn enqueue_pelis_downloads(
+    app: AppHandle,
+    downloads: State<'_, DownloadManager>,
+    settings: State<'_, SettingsState>,
+    index: State<'_, Arc<catalog::Index>>,
+    args: PelisDownloadArgs,
+) -> Vec<u64> {
+    let name = library::movie_name(&args.title, args.year);
+    index.record(catalog::IndexEntry {
+        source: Site::Pelisforte,
+        folder: name.clone(),
+        title: args.title.clone(),
+        url: args.url.clone(),
+        image: args.image.clone(),
+    });
+    let (library_dir, layout) = settings.settings.lock().unwrap().library(Site::Pelisforte);
+    let request = download::PelisRequest {
+        name,
+        url: args.url,
+        pelis: download::PelisJob {
+            option_url: args.option.url,
+            language: args.option.language,
+            server: args.option.server,
+            height: args.height,
+        },
+    };
+    downloads.enqueue_pelis(&app, &library_dir, layout, vec![request])
+}
+
 // ------------------------------------------------------------------ youtube
 
 /// Ficha de un vídeo o de una playlist de YouTube (título, portada, vídeos).
@@ -612,6 +658,7 @@ pub fn run() {
             video_source,
             pelis_info,
             pelis_option,
+            enqueue_pelis_downloads,
             youtube_info,
             enqueue_youtube_downloads,
             youtube_items_on_disk,

@@ -166,6 +166,26 @@ fn youtube_output_paths() {
 }
 
 #[test]
+fn pelis_movie_paths() {
+    let lib = Path::new("/lib/Peliculas");
+    assert_eq!(
+        library::movie_name("La Odisea", Some(2026)),
+        "La Odisea (2026)"
+    );
+    assert_eq!(library::movie_name("La Odisea", None), "La Odisea");
+    // Los signos que Windows no admite se quitan también en la carpeta
+    assert_eq!(
+        library::movie_name("Spider-Man: No Way Home", Some(2021)),
+        "Spider-Man No Way Home (2021)"
+    );
+    let name = library::movie_name("La Odisea", Some(2026));
+    assert_eq!(
+        library::output_path(lib, library::Layout::Simple, &name, true, 1, 1),
+        Path::new("/lib/Peliculas/La Odisea (2026)/La Odisea (2026).mp4")
+    );
+}
+
+#[test]
 fn scan_youtube_files_and_playlists() {
     let lib = temp_library("yt");
     // Vídeos sueltos en la raíz (el primero, con entrada en el índice)

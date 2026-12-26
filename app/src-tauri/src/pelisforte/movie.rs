@@ -31,7 +31,7 @@ impl ServerKind {
 }
 
 /// Una opción del reproductor ("OPCIÓN 2 · Vidara").
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PelisOption {
     /// Número que muestra la web ("OPCIÓN 2" → 2).
     pub number: u32,

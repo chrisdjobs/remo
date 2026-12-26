@@ -264,6 +264,42 @@ fn master_qualities_sorted_and_deduped() {
 }
 
 #[test]
+fn yt_dlp_args_for_pelis_quality() {
+    let template = Path::new("/lib/Peliculas/La Odisea (2026)/La Odisea (2026).%(ext)s");
+    let args = resolve::download_args(
+        "https://cdn.example/master.m3u8?t=1",
+        "https://vidara.to/e/abc",
+        720,
+        template,
+        "PROGRESS",
+    );
+    let args: Vec<String> = args
+        .iter()
+        .map(|a| a.to_string_lossy().to_string())
+        .collect();
+    let after = |flag: &str| {
+        let i = args
+            .iter()
+            .position(|a| a == flag)
+            .unwrap_or_else(|| panic!("falta {flag} en {args:?}"));
+        args[i + 1].as_str()
+    };
+    assert_eq!(after("--concurrent-fragments"), "4");
+    assert_eq!(after("--referer"), "https://vidara.to/e/abc");
+    assert_eq!(after("--merge-output-format"), "mp4");
+    assert_eq!(after("--progress-template"), "PROGRESS");
+    assert_eq!(
+        after("-f"),
+        "bv*[ext=mp4][height<=720]+ba[ext=m4a]/b[ext=mp4][height<=720]/b"
+    );
+    assert_eq!(after("-o"), template.to_string_lossy());
+    assert_eq!(
+        args.last().map(String::as_str),
+        Some("https://cdn.example/master.m3u8?t=1")
+    );
+}
+
+#[test]
 fn settings_defaults() {
     use remo_lib::settings::Settings;
     let s = Settings::default().sanitized();

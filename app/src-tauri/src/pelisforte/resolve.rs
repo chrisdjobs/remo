@@ -4,6 +4,9 @@
 //! servidor (Vidara u Okhd; Byse y Content todavía no están soportados). Igual que en el
 //! resto de scrapers, las funciones de análisis son puras para probarlas con fixtures.
 
+use std::ffi::OsString;
+use std::path::Path;
+
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
@@ -174,6 +177,40 @@ pub fn parse_master_qualities(m3u8: &str) -> Vec<Quality> {
             height,
         })
         .collect()
+}
+
+/// Argumentos de `yt-dlp` para bajar un máster de PelisForte a `template` con la
+/// calidad elegida (la mejor hasta `height`).
+pub fn download_args(
+    stream_url: &str,
+    referer: &str,
+    height: u32,
+    template: &Path,
+    progress_template: &str,
+) -> Vec<OsString> {
+    let selector =
+        format!("bv*[ext=mp4][height<={height}]+ba[ext=m4a]/b[ext=mp4][height<={height}]/b");
+    let mut args: Vec<OsString> = [
+        "--newline",
+        "--no-colors",
+        "--concurrent-fragments",
+        "4",
+        "--referer",
+        referer,
+        "--merge-output-format",
+        "mp4",
+        "--progress-template",
+        progress_template,
+        "-f",
+    ]
+    .into_iter()
+    .map(OsString::from)
+    .collect();
+    args.push(selector.into());
+    args.push("-o".into());
+    args.push(template.as_os_str().to_owned());
+    args.push(stream_url.trim().into());
+    args
 }
 
 /// Resuelve una opción (`https://mp4.nu/?h=<token>`) hasta su máster y calidades.

@@ -98,6 +98,13 @@ export type PelisInfo = {
   options: PelisOption[];
   downloads: PelisDownload[];
 };
+/** Datos de una descarga de PelisForte: la opción se vuelve a resolver en cada intento. */
+export type PelisJob = {
+  option_url: string;
+  language: string;
+  server: string;
+  height: number;
+};
 
 /** Sitios activos en los ajustes (jkanime siempre lo está; YouTube y PelisForte por defecto). */
 export const enabledSites = (s: Settings | null): Site[] =>
@@ -158,6 +165,8 @@ export type Job = {
   video_url?: string | null;
   video_title?: string | null;
   yt_format?: YtFormat | null;
+  /** PelisForte: opción y calidad elegidas. */
+  pelis?: PelisJob | null;
 };
 
 // Error del scraper tal como lo serializa Rust (JkError)
@@ -209,6 +218,14 @@ export const api = {
   }) => invoke<number[]>("enqueue_youtube_downloads", { args }),
   youtubeItemsOnDisk: (args: { folder: string | null; format: YtFormat; items: YtItem[] }) =>
     invoke<YtOnDisk[]>("youtube_items_on_disk", { args }),
+  enqueuePelisDownloads: (args: {
+    url: string;
+    title: string;
+    year: number | null;
+    image: string | null;
+    option: PelisOption;
+    height: number;
+  }) => invoke<number[]>("enqueue_pelis_downloads", { args }),
   listDownloads: () => invoke<Job[]>("list_downloads"),
   cancelDownload: (id: number) => invoke<void>("cancel_download", { id }),
   pauseDownload: (id: number) => invoke<void>("pause_download", { id }),

@@ -19,6 +19,7 @@ use tokio::sync::{Semaphore, watch};
 
 use crate::jkanime::{JkClient, JkError, episode};
 use crate::library::{self, Layout};
+use crate::pelisforte::resolve;
 use crate::tools;
 use crate::youtube::{self, YtFormat, YtItem};
 
@@ -100,6 +101,9 @@ pub struct Job {
     /// YouTube: formato pedido. `None` en los episodios de jkanime/hentaijk.
     #[serde(default)]
     pub yt_format: Option<YtFormat>,
+    /// PelisForte: opción elegida (se resuelve de nuevo en cada intento).
+    #[serde(default)]
+    pub pelis: Option<PelisJob>,
 }
 
 impl Job {
@@ -111,12 +115,39 @@ impl Job {
                 .clone()
                 .unwrap_or_else(|| self.anime.clone());
         }
+        if self.pelis.is_some() {
+            return self.anime.clone();
+        }
         if self.is_movie {
             format!("{} (película)", self.anime)
         } else {
             format!("{} T{} E{}", self.anime, self.season, self.episode)
         }
     }
+}
+
+/// Datos de una película de PelisForte en la cola. La URL del iframe se vuelve a
+/// resolver en cada intento porque los tokens del máster caducan y van atados a la IP.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PelisJob {
+    /// URL del iframe de la opción (`https://mp4.nu/?h=…`).
+    pub option_url: String,
+    /// Idioma de la opción ("Español Latino", "Castellano"…).
+    pub language: String,
+    /// Servidor de la opción ("Vidara", "Okhd"…).
+    pub server: String,
+    /// Altura elegida (1080, 720…).
+    pub height: u32,
+}
+
+/// Una película de PelisForte a descargar.
+#[derive(Debug, Clone)]
+pub struct PelisRequest {
+    /// Carpeta y archivo: "La Odisea (2026)".
+    pub name: String,
+    /// URL de la ficha.
+    pub url: String,
+    pub pelis: PelisJob,
 }
 
 #[derive(Debug, Clone)]
@@ -296,6 +327,7 @@ impl DownloadManager {
                     video_url: None,
                     video_title: None,
                     yt_format: None,
+                    pelis: None,
                 };
                 inner.jobs.push(job.clone());
                 job
@@ -350,6 +382,57 @@ impl DownloadManager {
                     video_url: Some(req.item.url.clone()),
                     video_title: Some(req.item.title.clone()),
                     yt_format: Some(req.format.clone()),
+                    pelis: None,
+                };
+                inner.jobs.push(job.clone());
+                job
+            };
+            ids.push(job.id);
+            log::info!("{}: en cola → {}", job.label(), job.output.display());
+            let _ = app.emit(EVENT, &job);
+            self.start(app, job.id);
+        }
+        self.changed();
+        ids
+    }
+
+    /// Encola películas de PelisForte. Las que ya están en cola, en curso o en pausa
+    /// para el mismo archivo se ignoran.
+    pub fn enqueue_pelis<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        library_dir: &Path,
+        layout: Layout,
+        requests: Vec<PelisRequest>,
+    ) -> Vec<u64> {
+        let mut ids = Vec::new();
+        for req in requests {
+            let output = library::output_path(library_dir, layout, &req.name, true, 1, 1);
+            let job = {
+                let mut inner = self.inner.lock().unwrap();
+                if inner
+                    .jobs
+                    .iter()
+                    .any(|j| j.output == output && !j.status.is_finished())
+                {
+                    continue;
+                }
+                let id = inner.next_id;
+                inner.next_id += 1;
+                let job = Job {
+                    id,
+                    anime: req.name.clone(),
+                    anime_url: req.url.clone(),
+                    is_movie: true,
+                    season: 1,
+                    episode: 1,
+                    output,
+                    status: Status::Queued,
+                    attempts: 0,
+                    video_url: None,
+                    video_title: None,
+                    yt_format: None,
+                    pelis: Some(req.pelis.clone()),
                 };
                 inner.jobs.push(job.clone());
                 job
@@ -635,10 +718,38 @@ impl DownloadManager {
         }
 
         // En YouTube el enlace ya es el del vídeo: no hay que resolver ninguna fuente.
+        // En PelisForte la opción se resuelve en cada intento (los tokens caducan).
+        let mut resolved: Option<resolve::Resolved> = None;
         let url = if job.yt_format.is_some() {
             job.video_url
                 .clone()
                 .unwrap_or_else(|| job.anime_url.clone())
+        } else if let Some(pelis) = &job.pelis {
+            self.set_status(app, job.id, Status::Resolving);
+            let result = tokio::select! {
+                r = resolve::resolve(&self.client, &pelis.option_url) => r,
+                _ = signal.changed() => return stop_outcome(*signal.borrow()),
+            };
+            match result {
+                Ok(r) => {
+                    log::debug!(
+                        "{}: {} calidades, hasta {}p",
+                        job.label(),
+                        r.qualities.len(),
+                        pelis.height
+                    );
+                    let stream_url = r.stream_url.clone();
+                    resolved = Some(r);
+                    stream_url
+                }
+                Err(e) => {
+                    let transient = matches!(e, JkError::Unavailable(_));
+                    return Outcome::Failed {
+                        message: e.to_string(),
+                        transient,
+                    };
+                }
+            }
         } else {
             self.set_status(app, job.id, Status::Resolving);
             let source = tokio::select! {
@@ -679,6 +790,14 @@ impl DownloadManager {
                 &url,
                 &template,
                 format,
+                PROGRESS_TEMPLATE,
+            ));
+        } else if let (Some(pelis), Some(r)) = (&job.pelis, &resolved) {
+            cmd.args(resolve::download_args(
+                &url,
+                &r.referer,
+                pelis.height,
+                &template,
                 PROGRESS_TEMPLATE,
             ));
         } else {
