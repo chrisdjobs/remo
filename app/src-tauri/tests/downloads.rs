@@ -8,7 +8,10 @@
 // misma en ambos sistemas, así que estos tests se ejecutan solo fuera de Windows.
 #![cfg(not(windows))]
 
+use std::io::{Read, Write};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use remo_lib::download::{
@@ -16,6 +19,7 @@ use remo_lib::download::{
 };
 use remo_lib::jkanime::JkClient;
 use remo_lib::library::{self, Layout};
+use remo_lib::tools;
 use remo_lib::youtube::{AudioCodec, YtFormat, YtItem};
 
 fn temp_library(name: &str) -> PathBuf {
@@ -246,6 +250,255 @@ async fn queue_is_saved_and_restored() {
         dm.cancel(app.handle(), j.id);
     }
     let _ = std::fs::remove_dir_all(lib);
+}
+
+/// Descarga cortada al 30 %: los restos `.part`/`.ytdl` y el estado `Downloading` quedan
+/// guardados; al reabrir la app el trabajo se retoma (no se salta como ya descargado).
+#[tokio::test]
+async fn interrupted_download_with_partials_is_resumed_after_restore() {
+    let app = tauri::test::mock_app();
+    let lib = temp_library("resume-parts");
+    let state = lib.join("downloads.json");
+    let output = library::output_path(&lib, Layout::Jellyfin, "Elfen Lied", false, 1, 1);
+    std::fs::create_dir_all(output.parent().unwrap()).unwrap();
+    // Lo que deja yt-dlp al cortarse a ~30 %: lo ya bajado, un fragmento a medias y el índice
+    let part = output.with_extension("mp4.part");
+    std::fs::write(&part, b"fragmentos ya bajados").unwrap();
+    std::fs::write(output.with_extension("mp4.part-Frag12.part"), b"a medias").unwrap();
+    std::fs::write(
+        output.with_extension("mp4.ytdl"),
+        br#"{"downloader":{"current_fragment":{"index":12}}}"#,
+    )
+    .unwrap();
+    // La cola tal como quedó guardada al cerrarse la app a media descarga
+    let saved = vec![Job {
+        id: 1,
+        anime: "Elfen Lied".into(),
+        anime_url: "http://127.0.0.1:9/elfen-lied".into(),
+        is_movie: false,
+        season: 1,
+        episode: 1,
+        output: output.clone(),
+        status: Status::Downloading {
+            percent: Some(30.0),
+            speed: Some(1024.0),
+            eta: Some(90),
+        },
+        attempts: 0,
+        video_url: None,
+        video_title: None,
+        yt_format: None,
+        pelis: None,
+    }];
+    std::fs::write(&state, serde_json::to_string(&saved).unwrap()).unwrap();
+
+    // "Reabrir la app": gestor nuevo que carga la cola y retoma lo que quedó a medias
+    let dm = DownloadManager::new(1, JkClient::new(), Some(state));
+    dm.restore(app.handle());
+    let jobs = dm.jobs();
+    assert_eq!(jobs.len(), 1);
+    assert!(
+        !matches!(
+            jobs[0].status,
+            Status::Paused
+                | Status::Done
+                | Status::Skipped
+                | Status::Failed { .. }
+                | Status::Cancelled
+        ),
+        "la descarga cortada debe retomarse, está en {:?}",
+        jobs[0].status
+    );
+
+    // Sin red la resolución falla de forma temporal: el trabajo sigue vivo y reintenta
+    let job = wait_for(&dm, 1, 30, |s| {
+        matches!(
+            s,
+            Status::Waiting { .. } | Status::Failed { .. } | Status::Skipped
+        )
+    })
+    .await;
+    match &job.status {
+        Status::Waiting { attempt, .. } => assert_eq!(*attempt, 1),
+        other => panic!("debería reintentar la descarga cortada, está en {other:?}"),
+    }
+    // Los restos se conservan para que yt-dlp continúe desde donde se cortó
+    assert!(part.is_file());
+    assert!(!output.exists());
+    dm.cancel(app.handle(), 1);
+    let _ = wait_for(&dm, 1, 10, |s| matches!(s, Status::Cancelled)).await;
+    let _ = std::fs::remove_dir_all(lib);
+}
+
+/// Sirve una lista HLS mínima (`/video.m3u8` y fragmentos `/segN.ts`) en 127.0.0.1 y
+/// apunta las rutas pedidas, para comprobar que yt-dlp no rebaja lo ya guardado.
+fn hls_server(segments: Vec<Vec<u8>>) -> (String, Arc<Mutex<Vec<String>>>, Arc<AtomicBool>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let stop = Arc::new(AtomicBool::new(false));
+    let reqs = requests.clone();
+    let stop_flag = stop.clone();
+    let count = segments.len();
+    std::thread::spawn(move || {
+        listener.set_nonblocking(true).unwrap();
+        let mut playlist = String::from(
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n",
+        );
+        for i in 1..=count {
+            playlist.push_str(&format!("#EXTINF:2.0,\n/seg{i}.ts\n"));
+        }
+        playlist.push_str("#EXT-X-ENDLIST\n");
+        while !stop_flag.load(Ordering::Relaxed) {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    // Leer hasta la línea de la petición
+                    let mut buf = Vec::new();
+                    let mut chunk = [0u8; 512];
+                    while !buf.windows(2).any(|w| w == b"\r\n") && buf.len() < 8192 {
+                        match stream.read(&mut chunk) {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                        }
+                    }
+                    let request = String::from_utf8_lossy(&buf);
+                    let path = request
+                        .lines()
+                        .next()
+                        .and_then(|l| l.split_whitespace().nth(1))
+                        .unwrap_or("")
+                        .to_string();
+                    let (body, content_type): (Vec<u8>, &str) = if path == "/video.m3u8" {
+                        (
+                            playlist.clone().into_bytes(),
+                            "application/vnd.apple.mpegurl",
+                        )
+                    } else if let Some(i) = path
+                        .strip_prefix("/seg")
+                        .and_then(|p| p.strip_suffix(".ts"))
+                        .and_then(|n| n.parse::<usize>().ok())
+                        .and_then(|n| n.checked_sub(1))
+                    {
+                        (segments.get(i).cloned().unwrap_or_default(), "video/mp2t")
+                    } else {
+                        (Vec::new(), "application/octet-stream")
+                    };
+                    if !path.starts_with("/video.m3u8") {
+                        reqs.lock().unwrap().push(path.clone());
+                    }
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(head.as_bytes());
+                    let _ = stream.write_all(&body);
+                    let _ = stream.flush();
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    std::thread::sleep(Duration::from_millis(5))
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    (
+        format!("http://127.0.0.1:{port}/video.m3u8"),
+        requests,
+        stop,
+    )
+}
+
+/// Con yt-dlp real (se omite si no está instalado): un vídeo cortado al 50 % se retoma
+/// al reabrir la app desde los fragmentos guardados, sin volver a bajar los ya hechos.
+#[tokio::test]
+async fn ytdlp_resumes_saved_fragments_after_restore() {
+    let ytdlp = tools::ytdlp();
+    let has_ytdlp = std::process::Command::new(&ytdlp)
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !has_ytdlp {
+        eprintln!("yt-dlp no disponible: prueba omitida");
+        return;
+    }
+
+    let app = tauri::test::mock_app();
+    let lib = temp_library("resume-ytdlp");
+    let state = lib.join("downloads.json");
+    let segments: Vec<Vec<u8>> = (0..4u8).map(|i| vec![b'a' + i; 1024]).collect();
+    let (url, requests, stop) = hls_server(segments.clone());
+
+    let output = library::youtube_output_path(&lib, None, None, "Video", "mp4");
+    std::fs::create_dir_all(output.parent().unwrap()).unwrap();
+    // Corte al 50 %: 2 de 4 fragmentos ya estaban en el .part y el .ytdl lo apunta
+    std::fs::write(output.with_extension("mp4.part"), segments[..2].concat()).unwrap();
+    std::fs::write(
+        output.with_extension("mp4.ytdl"),
+        r#"{"downloader":{"current_fragment":{"index":2}}}"#,
+    )
+    .unwrap();
+
+    let job = Job {
+        id: 1,
+        anime: "Video".into(),
+        anime_url: url.clone(),
+        is_movie: false,
+        season: 1,
+        episode: 1,
+        output: output.clone(),
+        status: Status::Downloading {
+            percent: Some(50.0),
+            speed: Some(1024.0),
+            eta: Some(2),
+        },
+        attempts: 0,
+        video_url: Some(url.clone()),
+        video_title: Some("Video".into()),
+        yt_format: Some(YtFormat::Video { max_height: None }),
+        pelis: None,
+    };
+    std::fs::write(&state, serde_json::to_string(&[job]).unwrap()).unwrap();
+
+    let dm = DownloadManager::new(1, JkClient::new(), Some(state));
+    dm.restore(app.handle());
+    let done = wait_for(&dm, 1, 60, |s| {
+        matches!(s, Status::Done | Status::Failed { .. })
+    })
+    .await;
+    stop.store(true, Ordering::Relaxed);
+    let asked = requests.lock().unwrap().clone();
+    let file = std::fs::read(&output).unwrap_or_default();
+    let leftovers: Vec<PathBuf> = [
+        output.with_extension("mp4.part"),
+        output.with_extension("mp4.ytdl"),
+    ]
+    .into_iter()
+    .filter(|p| p.exists())
+    .collect();
+    let _ = std::fs::remove_dir_all(&lib);
+
+    assert!(
+        matches!(done.status, Status::Done),
+        "estado: {:?}",
+        done.status
+    );
+    assert_eq!(
+        file,
+        segments.concat(),
+        "el MP4 final debe tener los 4 fragmentos"
+    );
+    assert!(
+        !asked.iter().any(|p| p == "/seg1.ts" || p == "/seg2.ts"),
+        "no debe volver a bajar lo ya guardado: {asked:?}"
+    );
+    assert!(
+        asked.iter().any(|p| p == "/seg3.ts") && asked.iter().any(|p| p == "/seg4.ts"),
+        "debe bajar solo lo que falta: {asked:?}"
+    );
+    assert!(
+        leftovers.is_empty(),
+        "no deben quedar restos: {leftovers:?}"
+    );
 }
 
 // ---------------------------------------------------------------- YouTube

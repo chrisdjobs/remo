@@ -1111,4 +1111,44 @@ mod tests {
         assert!(parse_progress("[download] Destination: x.mp4").is_none());
         assert!(parse_progress("").is_none());
     }
+
+    #[tokio::test]
+    async fn valid_file_with_leftovers_is_not_complete() {
+        let dir = std::env::temp_dir().join(format!("remo-complete-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let out = dir.join("Elfen Lied - S01E01.mp4");
+        let made = std::process::Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=black:s=64x64:d=1",
+                "-y",
+            ])
+            .arg(&out)
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if !made {
+            eprintln!("ffmpeg no disponible: prueba omitida");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        assert!(
+            is_complete(&out).await,
+            "un MP4 válido sin restos está completo"
+        );
+        // Restos de un intento anterior: mientras existan, la descarga no se da por terminada
+        std::fs::write(out.with_extension("mp4.part"), b"resto").unwrap();
+        assert!(!is_complete(&out).await);
+        remove_partials(&out);
+        assert!(
+            is_complete(&out).await,
+            "al quitar los restos vuelve a estar completo"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
