@@ -181,7 +181,7 @@ fn home_dir() -> PathBuf {
 /// Carpeta de Vídeos del usuario: XDG en Linux; en Windows, `%USERPROFILE%\Videos`.
 fn dirs_videos() -> Option<PathBuf> {
     if cfg!(target_os = "linux") {
-        let out = std::process::Command::new("xdg-user-dir")
+        let out = crate::tools::std_command("xdg-user-dir")
             .arg("VIDEOS")
             .output()
             .ok()?;

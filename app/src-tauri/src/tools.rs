@@ -7,6 +7,7 @@
 //! Si falta alguna, la interfaz ofrece descargarla. En Windows se descargan las dos;
 //! en Linux solo yt-dlp, porque ffmpeg lo instala el gestor de paquetes.
 
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -83,12 +84,97 @@ pub fn managed_ffmpeg_dir() -> Option<PathBuf> {
     managed("ffmpeg").and_then(|p| p.parent().map(Path::to_path_buf))
 }
 
-/// Comando sin ventana de consola emergente en Windows.
-pub fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+/// Cambios de entorno para un proceso hijo: `(variable, None)` la quita y
+/// `(variable, Some(valor))` la deja sin las rutas que apuntan dentro de `appdir`.
+///
+/// El `AppRun` de linuxdeploy (AppImage) antepone sus rutas a `PATH`, `LD_LIBRARY_PATH`
+/// y `PYTHONPATH`, y pone `PYTHONHOME` en `$APPDIR/usr/`. Si un yt-dlp del sistema
+/// (script de Python) o un ffmpeg del sistema lo heredan, fallan: el primero no
+/// encuentra su biblioteca estándar y el segundo mezcla librerías de la imagen con las
+/// del sistema (por ejemplo, `libnghttp2` con `libcurl`).
+fn sanitized_env(
+    appdir: &Path,
+    get: impl Fn(&str) -> Option<OsString>,
+) -> Vec<(&'static str, Option<OsString>)> {
+    let mut changes = Vec::new();
+    if let Some(pythonhome) = get("PYTHONHOME")
+        && Path::new(&pythonhome).starts_with(appdir)
+    {
+        changes.push(("PYTHONHOME", None));
+    }
+    for key in ["PATH", "PYTHONPATH", "LD_LIBRARY_PATH"] {
+        let Some(value) = get(key) else { continue };
+        let parts: Vec<PathBuf> = std::env::split_paths(&value).collect();
+        let kept: Vec<PathBuf> = parts
+            .iter()
+            .filter(|p| !p.as_os_str().is_empty() && !p.starts_with(appdir))
+            .cloned()
+            .collect();
+        if kept.len() == parts.len() {
+            continue;
+        }
+        if kept.is_empty() {
+            changes.push((key, None));
+        } else if let Ok(joined) = std::env::join_paths(kept) {
+            changes.push((key, Some(joined)));
+        }
+    }
+    changes
+}
+
+fn appdir() -> Option<PathBuf> {
+    std::env::var_os("APPDIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
+fn sanitized_environment() -> Vec<(&'static str, Option<OsString>)> {
+    let Some(appdir) = appdir() else {
+        return Vec::new();
+    };
+    sanitized_env(&appdir, |k| std::env::var_os(k))
+}
+
+fn apply_env(
+    cmd: &mut Command,
+    changes: impl IntoIterator<Item = (&'static str, Option<OsString>)>,
+) {
+    for (key, value) in changes {
+        match value {
+            Some(value) => {
+                cmd.env(key, value);
+            }
+            None => {
+                cmd.env_remove(key);
+            }
+        }
+    }
+}
+
+/// Comando sin ventana de consola emergente en Windows y con el entorno limpio de
+/// las variables que añade el `AppRun` de los AppImage (ver [`sanitized_env`]).
+pub fn command(program: impl AsRef<OsStr>) -> Command {
     #[allow(unused_mut)]
     let mut cmd = Command::new(program);
+    apply_env(&mut cmd, sanitized_environment());
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    cmd
+}
+
+/// Igual que [`command`], para usos síncronos con `std::process::Command`.
+pub fn std_command(program: impl AsRef<OsStr>) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    for (key, value) in sanitized_environment() {
+        match value {
+            Some(value) => {
+                cmd.env(key, value);
+            }
+            None => {
+                cmd.env_remove(key);
+            }
+        }
+    }
     cmd
 }
 
@@ -366,5 +452,60 @@ pub async fn update_ytdlp() -> Result<String, String> {
             "Este yt-dlp lo instaló el sistema: actualízalo con tu gestor de paquetes (en Arch/CachyOS: paru).".into(),
         ),
         _ => Err("yt-dlp no está instalado.".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
+        let map: HashMap<String, OsString> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), OsString::from(v)))
+            .collect();
+        move |k: &str| map.get(k).cloned()
+    }
+
+    #[test]
+    fn appimage_env_does_not_leak_to_child_tools() {
+        let appdir = Path::new("/tmp/.mount_Remo_abc");
+        let get = env(&[
+            ("PYTHONHOME", "/tmp/.mount_Remo_abc/usr/"),
+            ("PYTHONPATH", "/tmp/.mount_Remo_abc/usr/share/pyshared/:"),
+            (
+                "LD_LIBRARY_PATH",
+                "/tmp/.mount_Remo_abc/usr/lib/:/tmp/.mount_Remo_abc/lib/:/opt/custom/lib",
+            ),
+            (
+                "PATH",
+                "/tmp/.mount_Remo_abc/usr/bin/:/usr/local/bin:/usr/bin",
+            ),
+        ]);
+        let changes: HashMap<_, _> = sanitized_env(appdir, get).into_iter().collect();
+
+        assert_eq!(changes.get("PYTHONHOME"), Some(&None));
+        assert_eq!(changes.get("PYTHONPATH"), Some(&None));
+        assert_eq!(
+            changes.get("LD_LIBRARY_PATH"),
+            Some(&Some(OsString::from("/opt/custom/lib")))
+        );
+        assert_eq!(
+            changes.get("PATH"),
+            Some(&Some(OsString::from("/usr/local/bin:/usr/bin")))
+        );
+    }
+
+    #[test]
+    fn env_outside_the_appimage_is_left_untouched() {
+        let appdir = Path::new("/tmp/.mount_Remo_abc");
+        let get = env(&[
+            ("PYTHONHOME", "/opt/python"),
+            ("PYTHONPATH", "/usr/lib/python"),
+            ("LD_LIBRARY_PATH", "/usr/lib:/tmp/.mount_Remo_abc2/lib"),
+            ("PATH", "/usr/local/bin:/usr/bin"),
+        ]);
+        assert!(sanitized_env(appdir, get).is_empty());
     }
 }
