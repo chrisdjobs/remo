@@ -34,6 +34,7 @@ import {
   errorMessage,
   isFinished,
   type Job,
+  type PelisDownload,
   type PelisInfo,
   type PelisOption,
   type PelisQuality,
@@ -57,11 +58,14 @@ const useStyles = makeStyles({
   links: { display: "flex", flexDirection: "column", gap: tokens.spacingVerticalS, maxWidth: "820px" },
 });
 
-// Solo Vidara y Okhd se pueden resolver; el resto se muestra pero no se puede elegir.
-const supported = (kind: PelisOption["kind"]) => kind === "vidara" || kind === "okhd";
+// Vidara y Okhd se descargan con yt-dlp; Byse abre su página en la ventana integrada.
+const ytdlp = (kind: PelisOption["kind"]) => kind === "vidara" || kind === "okhd";
+const supported = (kind: PelisOption["kind"]) => ytdlp(kind) || kind === "byse";
 
 const optionLabel = (o: PelisOption) =>
-  `Opción ${o.number} · ${o.server}${supported(o.kind) ? "" : " · no disponible"}`;
+  `Opción ${o.number} · ${o.server}${
+    supported(o.kind) ? (o.kind === "byse" ? " · no oficial" : "") : " · no disponible"
+  }`;
 
 /** Primera opción descargable del idioma; si no hay, la primera que haya. */
 function firstOption(options: PelisOption[], language: string): PelisOption | undefined {
@@ -116,13 +120,14 @@ export default function PelisPage({ result, jobs, onBack, onQueued }: Props) {
   const current = options.filter((o) => o.language === language);
   const option = current.find((o) => o.url === optionUrl) ?? null;
   const canDownload = option != null && supported(option.kind);
+  const webOption = option?.kind === "byse";
 
   // Calidades reales de la opción elegida (el máster no trae "Auto"); la mejor por defecto
   useEffect(() => {
     setQualities(null);
     setHeight(null);
     setQualityError(null);
-    if (!option || !supported(option.kind)) {
+    if (!option || !ytdlp(option.kind)) {
       setLoadingQualities(false);
       return;
     }
@@ -174,7 +179,9 @@ export default function PelisPage({ result, jobs, onBack, onQueued }: Props) {
     .filter(Boolean)
     .join(" · ");
   const quality = qualities?.find((q) => q.height === height) ?? null;
-  const movieJobs = jobs.filter((j) => j.pelis != null && j.anime_url === info.url);
+  const movieJobs = jobs.filter(
+    (j) => (j.pelis != null || j.pelis_web != null) && j.anime_url === info.url,
+  );
   const queued = movieJobs.some((j) => !isFinished(j));
   const doneJob = movieJobs.find((j) => j.status.state === "done" || j.status.state === "skipped");
 
@@ -184,7 +191,23 @@ export default function PelisPage({ result, jobs, onBack, onQueued }: Props) {
   }
 
   async function download() {
-    if (!info || !option || !quality) return;
+    if (!info || !option) return;
+    if (option.kind === "byse") {
+      await api.enqueuePelisWebDownload({
+        url: info.url,
+        title: info.title,
+        year: info.year,
+        image: info.image,
+        sourceUrl: option.url,
+        server: option.server,
+        language: option.language,
+        quality: null,
+        kind: "byse",
+      });
+      onQueued();
+      return;
+    }
+    if (!quality) return;
     await api.enqueuePelisDownloads({
       url: info.url,
       title: info.title,
@@ -192,6 +215,22 @@ export default function PelisPage({ result, jobs, onBack, onQueued }: Props) {
       image: info.image,
       option,
       height: quality.height,
+    });
+    onQueued();
+  }
+
+  async function downloadLink(d: PelisDownload) {
+    if (!info) return;
+    await api.enqueuePelisWebDownload({
+      url: info.url,
+      title: info.title,
+      year: info.year,
+      image: info.image,
+      sourceUrl: d.url,
+      server: d.server,
+      language: d.language,
+      quality: d.quality,
+      kind: "link",
     });
     onQueued();
   }
@@ -239,31 +278,42 @@ export default function PelisPage({ result, jobs, onBack, onQueued }: Props) {
                     ))}
                   </Dropdown>
                 </Field>
-                <Field label="Calidad">
-                  <Dropdown
-                    style={{ minWidth: "120px" }}
-                    disabled={!canDownload || loadingQualities || !qualities || qualities.length === 0}
-                    value={
-                      loadingQualities
-                        ? "Cargando…"
-                        : quality
-                          ? quality.label
-                          : option && !canDownload
-                            ? "No disponible"
-                            : "—"
-                    }
-                    selectedOptions={quality ? [String(quality.height)] : []}
-                    onOptionSelect={(_, d) => d.optionValue && setHeight(Number(d.optionValue))}
-                  >
-                    {(qualities ?? []).map((q) => (
-                      <Option key={q.height} value={String(q.height)} text={q.label}>
-                        {q.label}
-                      </Option>
-                    ))}
-                  </Dropdown>
-                </Field>
+                {!webOption && (
+                  <Field label="Calidad">
+                    <Dropdown
+                      style={{ minWidth: "120px" }}
+                      disabled={!canDownload || loadingQualities || !qualities || qualities.length === 0}
+                      value={
+                        loadingQualities
+                          ? "Cargando…"
+                          : quality
+                            ? quality.label
+                            : option && !canDownload
+                              ? "No disponible"
+                              : "—"
+                      }
+                      selectedOptions={quality ? [String(quality.height)] : []}
+                      onOptionSelect={(_, d) => d.optionValue && setHeight(Number(d.optionValue))}
+                    >
+                      {(qualities ?? []).map((q) => (
+                        <Option key={q.height} value={String(q.height)} text={q.label}>
+                          {q.label}
+                        </Option>
+                      ))}
+                    </Dropdown>
+                  </Field>
+                )}
               </div>
 
+              {webOption && (
+                <MessageBar intent="info">
+                  <MessageBarBody>
+                    Byse es un servicio externo, no una opción oficial de PelisForte. Se abrirá en una ventana
+                    integrada de Remo: completa allí la verificación y elige la calidad; la película se guardará
+                    en tu biblioteca.
+                  </MessageBarBody>
+                </MessageBar>
+              )}
               {option && !canDownload && (
                 <MessageBar intent="info">
                   <MessageBarBody>
@@ -271,9 +321,10 @@ export default function PelisPage({ result, jobs, onBack, onQueued }: Props) {
                     {current.length === 1
                       ? `la opción ${option.server}`
                       : `las opciones ${current.map((o) => o.server).join(", ")}`}
-                    , que Remo todavía no puede descargar: por ahora solo funcionan Vidara y Okhd.
+                    , que Remo todavía no puede descargar: por ahora funcionan Vidara y Okhd (yt-dlp) y Byse
+                    (ventana integrada).
                     {info.downloads.length > 0 &&
-                      " Si hay enlaces en «Descargar enlaces» abajo, puedes abrirlos en tu navegador."}
+                      " Si hay enlaces en «Descargar enlaces» abajo, puedes descargarlos en una ventana integrada o abrirlos en tu navegador."}
                   </MessageBarBody>
                 </MessageBar>
               )}
@@ -290,7 +341,8 @@ export default function PelisPage({ result, jobs, onBack, onQueued }: Props) {
               {linkOnlyLanguages.length > 0 && (
                 <Text size={200} className={styles.hint}>
                   «{linkOnlyLanguages.join(", ")}» {linkOnlyLanguages.length === 1 ? "no tiene" : "no tienen"} opción
-                  del reproductor; en «Descargar enlaces» (abajo) hay enlaces externos que se abren en tu navegador.
+                  del reproductor; en «Descargar enlaces» (abajo) hay enlaces externos (no oficiales) que puedes
+                  descargar en una ventana integrada de Remo.
                 </Text>
               )}
             </>
@@ -308,7 +360,7 @@ export default function PelisPage({ result, jobs, onBack, onQueued }: Props) {
             <Button
               appearance="primary"
               icon={<ArrowDownloadRegular />}
-              disabled={!canDownload || !quality || queued || doneJob != null}
+              disabled={!canDownload || (!webOption && !quality) || queued || doneJob != null}
               onClick={download}
             >
               {queued ? "En cola" : doneJob ? "Ya descargado" : "Descargar película"}
@@ -335,7 +387,9 @@ export default function PelisPage({ result, jobs, onBack, onQueued }: Props) {
         <div className={styles.links}>
           <Subtitle2>Descargar enlaces</Subtitle2>
           <Text size={200} className={styles.hint}>
-            Enlaces de la web (Megaup, 1fichier…). «Abrir» los muestra en tu navegador; Remo no los descarga.
+            Enlaces externos de la web (Megaup, 1fichier…), no opciones oficiales de PelisForte. «Descargar» abre
+            la página en una ventana integrada de Remo y guarda el archivo en tu biblioteca; «Abrir» lo abre en
+            tu navegador.
           </Text>
           <Table>
             <TableHeader>
@@ -353,6 +407,15 @@ export default function PelisPage({ result, jobs, onBack, onQueued }: Props) {
                   <TableCell>{d.language}</TableCell>
                   <TableCell>{d.quality}</TableCell>
                   <TableCell>
+                    <Button
+                      icon={<ArrowDownloadRegular />}
+                      appearance="subtle"
+                      size="small"
+                      disabled={queued || doneJob != null}
+                      onClick={() => downloadLink(d)}
+                    >
+                      Descargar
+                    </Button>
                     <Button icon={<OpenRegular />} appearance="subtle" size="small" onClick={() => openUrl(d.url)}>
                       Abrir
                     </Button>

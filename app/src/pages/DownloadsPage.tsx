@@ -53,8 +53,13 @@ function statusText(j: Job, now: number): string {
     case "queued":
       return "En cola";
     case "resolving":
-      return `Buscando el vídeo en ${siteName(siteFromUrl(j.anime_url))}…`;
+      return j.pelis_web
+        ? `Preparando ${j.pelis_web.server} en una ventana integrada…`
+        : `Buscando el vídeo en ${siteName(siteFromUrl(j.anime_url))}…`;
     case "downloading":
+      if (j.pelis_web && s.percent == null) {
+        return "Termina la descarga en la ventana integrada de Remo (verificación y botón de descarga)";
+      }
       return [
         s.percent != null ? `${s.percent.toFixed(1)} %` : "Descargando",
         formatSpeed(s.speed),
@@ -176,9 +181,16 @@ export default function DownloadsPage({ jobs, onChanged }: Props) {
                       </Badge>
                     </>
                   ) : (
-                    <Text weight="semibold">
-                      {j.anime} — {j.is_movie ? "Película" : `T${j.season} E${j.episode}`}
-                    </Text>
+                    <>
+                      <Text weight="semibold">
+                        {j.anime} — {j.is_movie ? "Película" : `T${j.season} E${j.episode}`}
+                      </Text>
+                      {j.pelis_web && (
+                        <Badge appearance="tint" size="small">
+                          {`${j.pelis_web.server} · no oficial`}
+                        </Badge>
+                      )}
+                    </>
                   )}
                 </div>
                 <ProgressBar value={value} thickness="large" color={color} />
