@@ -7,6 +7,7 @@
 - **Multi-source search**: Search and paginate anime from `jkanime.net` and (optionally, disabled by default) `hentaijk.com` (+18), each with its own library folder and Jellyfin layout toggle. **YouTube** (enabled by default) is searched by text with `yt-dlp` or opened directly from a pasted video/playlist URL.
 - **Anime details & disk status**: View poster, type (`Película`, etc.), quality, episode list, and which episodes/seasons are already downloaded on disk, plus automatic season detection from series titles (e.g. `"Overlord II"` → `Overlord`, Season 2).
 - **YouTube details**: Inspect a video or a playlist (title, channel, thumbnail, duration, entries) and choose **video (MP4)** with an optional resolution cap or **audio only** (MP3/M4A); playlists can be downloaded entirely or by selection.
+- **PelisForte movies**: Search and inspect movie pages, choose language, player option and real HLS qualities; Vidara and Okhd download through the queue. Byse (an external service, not an official PelisForte option) and the site's Megaup/1fichier links download inside the app through an integrated Remo webview window where the user completes the page's verification and countdown; the file is saved to the movie path. Content remains listed as unavailable.
 - **Persistent download queue**: Enqueue individual episodes or full seasons; fresh `.m3u8` stream URLs are resolved right before each download (never cached because tokens expire) and remuxed to `.mp4` without re-encoding via `yt-dlp` + `ffmpeg`.
 - **Queue controls & resilience**: Pause/resume individual jobs or all jobs (preserving `.part` fragments), cancel, clear finished, automatic retries (1, 5, 15 min) on transient failures, persistent queue across restarts (`downloads.json`; interrupted downloads resume from their `.part`/`.ytdl` files when the app reopens), desktop notifications on completion, and background continuation via system tray icon when closing the window with active downloads.
 - **Local library**: Scan each enabled source's library folder (including episodes downloaded by the CLI script), show covers, episode/season counts, disk size, and partial-download warnings, and resolve missing metadata/URLs via `library.json` (kept strictly in app data, never inside the video library folder). YouTube entries are single files at the library root or one folder per playlist.
@@ -35,13 +36,14 @@
   - Signed auto-updates via `tauri-plugin-updater` reading `latest.json` from GitHub Releases.
 
 ## Data model (rough)
-- `Site`: `"jkanime" | "hentaijk" | "youtube"`
+- `Site`: `"jkanime" | "hentaijk" | "youtube" | "pelisforte"`
 - `SearchResult`: `{ source, title, url, image, kind, status }`
 - `AnimeInfo`: `{ source, url, title, image, kind, quality, is_movie, episodes: [{ number, title }] }`
 - `YtInfo`: `{ url, title, image, channel, duration, is_playlist, entries: [{ index, id, title, url, duration }] }`
 - `YtFormat`: `{ kind: "video", max_height? } | { kind: "audio", codec: "mp3" | "m4a" }`
 - `Settings`: `{ concurrent_downloads, sources: Record<Site, { enabled, library_dir, jellyfin_layout }> }`
-- `Job`: `{ id, anime, anime_url, is_movie, season, episode, output, status: Status, attempts, video_url? , video_title?, yt_format? }` where `Status` is `queued | resolving | downloading(percent, speed, eta) | paused | waiting(attempt, retry_at, message) | done | skipped | failed(message) | cancelled`
+- `PelisWebJob`: `{ source_url, server, language, quality, kind: "byse" | "link" }` for PelisForte downloads performed by the user in an integrated Tauri webview window (Byse and Megaup/1fichier links; non-official options, resolved to the download page before opening and saved to the movie path via `on_download`)
+- `Job`: `{ id, anime, anime_url, is_movie, season, episode, output, status: Status, attempts, video_url?, video_title?, yt_format?, pelis?, pelis_web? }` where `Status` is `queued | resolving | downloading(percent, speed, eta) | paused | waiting(attempt, retry_at, message) | done | skipped | failed(message) | cancelled`; active `pelis_web` jobs are restored as `paused` instead of auto-resuming because they need the user in the integrated window
 - `IndexEntry` / `LibraryAnime`: cached `{ source, folder, title, url, image }` merged with on-disk `{ name, path, seasons, episodes, partial, bytes, modified }`
 - `ToolsStatus`: `{ ytdlp: { source, version }, ffmpeg: { source, version }, can_install_ffmpeg }`
 

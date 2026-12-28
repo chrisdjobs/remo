@@ -9,6 +9,7 @@ Design and phases: [`../docs/app-tauri.md`](../docs/app-tauri.md).
 - Multi-source search (jkanime and HentaiJK, the latter disabled by default).
 - Persistent download queue with pause/resume, retries, notifications and tray icon.
 - Local library view with covers, seasons, sizes and partial-download warnings.
+- PelisForte movies: Vidara and Okhd through the queue, and Byse or external links (Megaup, 1fichier…) in an integrated window; these non-official options are labeled as such.
 - Optional Jellyfin folder layout (`Season 01/<Anime> - S01E01.mp4`).
 - Light/dark theme, bundled/downloadable `yt-dlp` and `ffmpeg`, signed auto-updates.
 
