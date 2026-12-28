@@ -289,6 +289,7 @@ async fn interrupted_download_with_partials_is_resumed_after_restore() {
         video_title: None,
         yt_format: None,
         pelis: None,
+        pelis_web: None,
     }];
     std::fs::write(&state, serde_json::to_string(&saved).unwrap()).unwrap();
 
@@ -456,6 +457,7 @@ async fn ytdlp_resumes_saved_fragments_after_restore() {
         video_title: Some("Video".into()),
         yt_format: Some(YtFormat::Video { max_height: None }),
         pelis: None,
+        pelis_web: None,
     };
     std::fs::write(&state, serde_json::to_string(&[job]).unwrap()).unwrap();
 

@@ -73,7 +73,7 @@ export type YtInfo = {
 
 export type YtOnDisk = { url: string; path: string };
 
-/** Servidor de una opción de PelisForte (solo Vidara y Okhd se pueden resolver). */
+/** Servidor de una opción de PelisForte (Vidara y Okhd con yt-dlp; Byse en ventana integrada). */
 export type PelisServerKind = "vidara" | "okhd" | "byse" | "content" | "other";
 export type PelisOption = {
   number: number;
@@ -104,6 +104,16 @@ export type PelisJob = {
   language: string;
   server: string;
   height: number;
+};
+/** Cómo se descarga una película de PelisForte en la ventana integrada. */
+export type PelisWebKind = "byse" | "link";
+/** Datos de una descarga de PelisForte en la ventana integrada (Byse o enlace externo). */
+export type PelisWebJob = {
+  source_url: string;
+  server: string;
+  language: string;
+  quality: string | null;
+  kind: PelisWebKind;
 };
 
 /** Sitios activos en los ajustes (jkanime siempre lo está; YouTube y PelisForte por defecto). */
@@ -167,6 +177,8 @@ export type Job = {
   yt_format?: YtFormat | null;
   /** PelisForte: opción y calidad elegidas. */
   pelis?: PelisJob | null;
+  /** PelisForte: descarga en la ventana integrada (Byse o enlace externo). */
+  pelis_web?: PelisWebJob | null;
 };
 
 // Error del scraper tal como lo serializa Rust (JkError)
@@ -226,6 +238,17 @@ export const api = {
     option: PelisOption;
     height: number;
   }) => invoke<number[]>("enqueue_pelis_downloads", { args }),
+  enqueuePelisWebDownload: (args: {
+    url: string;
+    title: string;
+    year: number | null;
+    image: string | null;
+    sourceUrl: string;
+    server: string;
+    language: string;
+    quality: string | null;
+    kind: PelisWebKind;
+  }) => invoke<number[]>("enqueue_pelis_web_download", { args }),
   listDownloads: () => invoke<Job[]>("list_downloads"),
   cancelDownload: (id: number) => invoke<void>("cancel_download", { id }),
   pauseDownload: (id: number) => invoke<void>("pause_download", { id }),

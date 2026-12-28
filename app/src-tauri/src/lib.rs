@@ -6,6 +6,7 @@ pub mod pelisforte;
 pub mod settings;
 pub mod tools;
 mod tray;
+mod webdl;
 pub mod youtube;
 
 use std::path::PathBuf;
@@ -172,6 +173,58 @@ fn enqueue_pelis_downloads(
         },
     };
     downloads.enqueue_pelis(&app, &library_dir, layout, vec![request])
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PelisWebDownloadArgs {
+    /// URL de la ficha de la película.
+    url: String,
+    title: String,
+    #[serde(default)]
+    year: Option<u32>,
+    #[serde(default)]
+    image: Option<String>,
+    /// Enlace de la opción Byse o de la fila de descarga (`https://mp4.nu/…?h=…`).
+    source_url: String,
+    /// Servidor que muestra la web ("Byse", "Megaup", "1fichier"…).
+    server: String,
+    language: String,
+    #[serde(default)]
+    quality: Option<String>,
+    kind: download::PelisWebKind,
+}
+
+/// Encola una descarga de PelisForte en una ventana integrada (Byse y enlaces externos).
+#[tauri::command]
+fn enqueue_pelis_web_download(
+    app: AppHandle,
+    downloads: State<'_, DownloadManager>,
+    settings: State<'_, SettingsState>,
+    index: State<'_, Arc<catalog::Index>>,
+    args: PelisWebDownloadArgs,
+) -> Vec<u64> {
+    let name = library::movie_name(&args.title, args.year);
+    index.record(catalog::IndexEntry {
+        source: Site::Pelisforte,
+        folder: name.clone(),
+        title: args.title.clone(),
+        url: args.url.clone(),
+        image: args.image.clone(),
+    });
+    let (library_dir, layout) = settings.settings.lock().unwrap().library(Site::Pelisforte);
+    let request = download::PelisWebRequest {
+        name,
+        url: args.url,
+        pelis_web: download::PelisWebJob {
+            source_url: args.source_url,
+            server: args.server,
+            language: args.language,
+            quality: args.quality,
+            kind: args.kind,
+        },
+    };
+    downloads.enqueue_pelis_web(&app, &library_dir, layout, vec![request])
 }
 
 // ------------------------------------------------------------------ youtube
@@ -653,6 +706,11 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // Solo la ventana principal se oculta en la bandeja: la ventana integrada de
+            // descarga (y cualquier otra) se cierra con normalidad.
+            if window.label() != "main" {
+                return;
+            }
             // Con descargas en marcha, cerrar la ventana la esconde en la bandeja
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let app = window.app_handle();
@@ -671,6 +729,7 @@ pub fn run() {
             pelis_info,
             pelis_option,
             enqueue_pelis_downloads,
+            enqueue_pelis_web_download,
             youtube_info,
             enqueue_youtube_downloads,
             youtube_items_on_disk,

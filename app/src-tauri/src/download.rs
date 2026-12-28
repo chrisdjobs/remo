@@ -21,6 +21,7 @@ use crate::jkanime::{JkClient, JkError, episode};
 use crate::library::{self, Layout};
 use crate::pelisforte::resolve;
 use crate::tools;
+use crate::webdl;
 use crate::youtube::{self, YtFormat, YtItem};
 
 /// Evento que recibe la interfaz cada vez que cambia un trabajo.
@@ -104,6 +105,9 @@ pub struct Job {
     /// PelisForte: opción elegida (se resuelve de nuevo en cada intento).
     #[serde(default)]
     pub pelis: Option<PelisJob>,
+    /// PelisForte: descarga interactiva en una ventana integrada (Byse y enlaces).
+    #[serde(default)]
+    pub pelis_web: Option<PelisWebJob>,
 }
 
 impl Job {
@@ -115,7 +119,7 @@ impl Job {
                 .clone()
                 .unwrap_or_else(|| self.anime.clone());
         }
-        if self.pelis.is_some() {
+        if self.pelis.is_some() || self.pelis_web.is_some() {
             return self.anime.clone();
         }
         if self.is_movie {
@@ -140,6 +144,32 @@ pub struct PelisJob {
     pub height: u32,
 }
 
+/// Cómo se descarga un trabajo de PelisForte que se resuelve en una ventana integrada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PelisWebKind {
+    /// Opción de Byse: se abre su página de descarga con reCAPTCHA y cuenta atrás.
+    Byse,
+    /// Enlace externo de la web (Megaup, 1fichier…).
+    Link,
+}
+
+/// Datos de una descarga de PelisForte en una ventana integrada: la página se abre
+/// igual que en el navegador y la descarga que inicie el usuario se guarda en la app.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PelisWebJob {
+    /// Enlace de la web (`https://mp4.nu/…?h=…`); `r.php` se sigue en cada intento.
+    pub source_url: String,
+    /// Servidor ("Byse", "Megaup", "1fichier"…).
+    pub server: String,
+    /// Idioma de la opción o enlace.
+    pub language: String,
+    /// Calidad que muestra la web ("1080-HD"); en Byse se elige en la página.
+    #[serde(default)]
+    pub quality: Option<String>,
+    pub kind: PelisWebKind,
+}
+
 /// Una película de PelisForte a descargar.
 #[derive(Debug, Clone)]
 pub struct PelisRequest {
@@ -148,6 +178,16 @@ pub struct PelisRequest {
     /// URL de la ficha.
     pub url: String,
     pub pelis: PelisJob,
+}
+
+/// Una película de PelisForte a descargar en una ventana integrada.
+#[derive(Debug, Clone)]
+pub struct PelisWebRequest {
+    /// Carpeta y archivo: "La Odisea (2026)".
+    pub name: String,
+    /// URL de la ficha.
+    pub url: String,
+    pub pelis_web: PelisWebJob,
 }
 
 #[derive(Debug, Clone)]
@@ -214,6 +254,7 @@ pub struct DownloadManager {
     /// Archivo donde se guarda la cola (None en tests).
     state_file: Option<PathBuf>,
     on_change: Option<ChangeHook>,
+    webdl: webdl::WebDownloads,
 }
 
 fn now_secs() -> u64 {
@@ -236,6 +277,7 @@ impl DownloadManager {
             client,
             state_file,
             on_change: None,
+            webdl: webdl::WebDownloads::default(),
         }
     }
 
@@ -270,8 +312,13 @@ impl DownloadManager {
         let mut resume = Vec::new();
         for job in &mut jobs {
             if job.status.is_active() {
-                job.status = Status::Queued;
-                resume.push(job.id);
+                if job.pelis_web.is_some() {
+                    // Las ventanas integradas necesitan al usuario: no se abren solas.
+                    job.status = Status::Paused;
+                } else {
+                    job.status = Status::Queued;
+                    resume.push(job.id);
+                }
             }
         }
         {
@@ -328,6 +375,7 @@ impl DownloadManager {
                     video_title: None,
                     yt_format: None,
                     pelis: None,
+                    pelis_web: None,
                 };
                 inner.jobs.push(job.clone());
                 job
@@ -383,6 +431,7 @@ impl DownloadManager {
                     video_title: Some(req.item.title.clone()),
                     yt_format: Some(req.format.clone()),
                     pelis: None,
+                    pelis_web: None,
                 };
                 inner.jobs.push(job.clone());
                 job
@@ -433,6 +482,58 @@ impl DownloadManager {
                     video_title: None,
                     yt_format: None,
                     pelis: Some(req.pelis.clone()),
+                    pelis_web: None,
+                };
+                inner.jobs.push(job.clone());
+                job
+            };
+            ids.push(job.id);
+            log::info!("{}: en cola → {}", job.label(), job.output.display());
+            let _ = app.emit(EVENT, &job);
+            self.start(app, job.id);
+        }
+        self.changed();
+        ids
+    }
+
+    /// Encola descargas de PelisForte en una ventana integrada (Byse y enlaces). Las que
+    /// ya están en cola, en curso o en pausa para el mismo archivo se ignoran.
+    pub fn enqueue_pelis_web<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        library_dir: &Path,
+        layout: Layout,
+        requests: Vec<PelisWebRequest>,
+    ) -> Vec<u64> {
+        let mut ids = Vec::new();
+        for req in requests {
+            let output = library::output_path(library_dir, layout, &req.name, true, 1, 1);
+            let job = {
+                let mut inner = self.inner.lock().unwrap();
+                if inner
+                    .jobs
+                    .iter()
+                    .any(|j| j.output == output && !j.status.is_finished())
+                {
+                    continue;
+                }
+                let id = inner.next_id;
+                inner.next_id += 1;
+                let job = Job {
+                    id,
+                    anime: req.name.clone(),
+                    anime_url: req.url.clone(),
+                    is_movie: true,
+                    season: 1,
+                    episode: 1,
+                    output,
+                    status: Status::Queued,
+                    attempts: 0,
+                    video_url: None,
+                    video_title: None,
+                    yt_format: None,
+                    pelis: None,
+                    pelis_web: Some(req.pelis_web.clone()),
                 };
                 inner.jobs.push(job.clone());
                 job
@@ -716,6 +817,9 @@ impl DownloadManager {
         if is_complete(&job.output).await {
             return Outcome::Finished(Status::Skipped);
         }
+        if let Some(web) = &job.pelis_web {
+            return self.attempt_web(app, job, web, signal).await;
+        }
 
         // En YouTube el enlace ya es el del vídeo: no hay que resolver ninguna fuente.
         // En PelisForte la opción se resuelve en cada intento (los tokens caducan).
@@ -900,6 +1004,113 @@ impl DownloadManager {
             Outcome::Failed { message, transient }
         }
     }
+
+    /// Un intento de una descarga de PelisForte en la ventana integrada (Byse y enlaces):
+    /// resuelve la página, abre la ventana y espera a que el usuario descargue el archivo.
+    async fn attempt_web<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        job: &Job,
+        web: &PelisWebJob,
+        signal: &mut watch::Receiver<Signal>,
+    ) -> Outcome {
+        self.set_status(app, job.id, Status::Resolving);
+        let page = tokio::select! {
+            r = resolve::web_page(&self.client, web.kind, &web.source_url) => r,
+            _ = signal.changed() => return stop_outcome(*signal.borrow()),
+        };
+        let page = match page {
+            Ok(p) => p,
+            Err(e) => {
+                log::warn!("{}: no se pudo preparar {}: {e}", job.label(), web.server);
+                let transient = matches!(e, JkError::Unavailable(_));
+                return Outcome::Failed {
+                    message: e.to_string(),
+                    transient,
+                };
+            }
+        };
+        if let Some(dir) = job.output.parent()
+            && let Err(e) = tokio::fs::create_dir_all(dir).await
+        {
+            return Outcome::Failed {
+                message: format!("no se pudo crear {}: {e}", dir.display()),
+                transient: false,
+            };
+        }
+        // Solo se abre una ventana integrada cada vez
+        let _session = tokio::select! {
+            guard = self.webdl.lock() => guard,
+            _ = signal.changed() => return stop_outcome(*signal.borrow()),
+        };
+        let temp = job.output.with_extension("mp4.part");
+        let _ = tokio::fs::remove_file(&temp).await;
+        self.set_status(
+            app,
+            job.id,
+            Status::Downloading {
+                percent: None,
+                speed: None,
+                eta: None,
+            },
+        );
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        if let Err(e) = self.webdl.open(app, &page, &temp, tx) {
+            self.webdl.end(app);
+            return Outcome::Failed {
+                message: e,
+                transient: false,
+            };
+        }
+        log::info!("{}: ventana integrada abierta en {page}", job.label());
+        let outcome = tokio::select! {
+            event = rx.recv() => match event {
+                Some(webdl::Event::Finished { success: true }) => {
+                    match finish_web_download(&temp, &job.output).await {
+                        Ok(()) => Outcome::Finished(Status::Done),
+                        Err(message) => Outcome::Failed { message, transient: false },
+                    }
+                }
+                Some(webdl::Event::Finished { success: false }) => Outcome::Failed {
+                    message: format!(
+                        "la descarga en {} desde la ventana integrada falló",
+                        web.server
+                    ),
+                    transient: false,
+                },
+                Some(webdl::Event::Closed) | None => Outcome::Paused,
+            },
+            _ = signal.changed() => stop_outcome(*signal.borrow()),
+        };
+        self.webdl.end(app);
+        if !matches!(&outcome, Outcome::Finished(_)) {
+            let _ = tokio::fs::remove_file(&temp).await;
+        }
+        outcome
+    }
+}
+
+/// Mueve lo descargado en la ventana integrada al archivo final de la película.
+async fn finish_web_download(temp: &Path, output: &Path) -> Result<(), String> {
+    let meta = tokio::fs::metadata(temp)
+        .await
+        .map_err(|e| format!("la ventana integrada no guardó la descarga: {e}"))?;
+    if meta.len() == 0 {
+        return Err("la ventana integrada guardó un archivo vacío".into());
+    }
+    if tokio::fs::try_exists(output).await.unwrap_or(false) {
+        tokio::fs::remove_file(output)
+            .await
+            .map_err(|e| format!("no se pudo reemplazar {}: {e}", output.display()))?;
+    }
+    tokio::fs::rename(temp, output).await.map_err(|e| {
+        format!(
+            "no se pudo guardar la descarga en {}: {e}",
+            output.display()
+        )
+    })?;
+    remove_partials(output);
+    Ok(())
 }
 
 /// Resultado final de un episodio, para el resumen de la notificación.

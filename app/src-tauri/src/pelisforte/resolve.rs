@@ -1,8 +1,10 @@
-//! Resuelve una opción de PelisForte hasta su máster HLS y sus calidades reales.
+//! Resuelve una opción de PelisForte hasta su máster HLS y sus calidades reales, o hasta
+//! la página que hay que abrir en la ventana integrada (Byse y enlaces de descarga).
 //!
 //! La URL del iframe (`https://mp4.nu/?h=<token>`) redirige con `r.php` al embed del
-//! servidor (Vidara u Okhd; Byse y Content todavía no están soportados). Igual que en el
-//! resto de scrapers, las funciones de análisis son puras para probarlas con fixtures.
+//! servidor (Vidara, Okhd o Byse; Content todavía no está soportado). Byse y los enlaces
+//! (Megaup, 1fichier…) se descargan en una ventana integrada, no con yt-dlp. Igual que en
+//! el resto de scrapers, las funciones de análisis son puras para probarlas con fixtures.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -55,6 +57,78 @@ pub fn vidara_filecode(url: &str) -> Option<String> {
     }
     let code = segments.next()?.trim();
     (!code.is_empty()).then(|| code.to_string())
+}
+
+/// La página pública de descarga de Byse a partir del embed al que redirige `r.php`:
+/// `https://byseraguci.com/e/<código>/<título>.mp4` → `https://byseraguci.com/download/<código>`.
+pub fn byse_download_page(embed_url: &str) -> Option<String> {
+    let mut parsed = url::Url::parse(embed_url.trim()).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return None;
+    }
+    let mut segments = parsed.path_segments()?;
+    if !matches!(segments.next()?, "e" | "d") {
+        return None;
+    }
+    let code = segments.next()?.trim();
+    if code.is_empty() {
+        return None;
+    }
+    parsed.set_path(&format!("/download/{code}"));
+    parsed.set_query(None);
+    parsed.set_fragment(None);
+    Some(parsed.to_string())
+}
+
+/// El origen (`https://host[:puerto]`) de una URL de PelisForte.
+fn origin_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.trim().split_once("://")?;
+    if !matches!(scheme, "http" | "https") {
+        return None;
+    }
+    let host = rest
+        .split(['/', '?', '#'])
+        .next()
+        .filter(|h| !h.is_empty())?;
+    Some(format!("{scheme}://{host}"))
+}
+
+/// Sigue `r.php` de un enlace de PelisForte (opción Byse o fila de descarga) hasta la
+/// URL a la que redirige, sin abrirla. El token se conserva tal cual (puede llevar `+`).
+pub async fn web_target(client: &JkClient, source_url: &str) -> Result<String> {
+    let token = mp4_token(source_url)
+        .ok_or_else(|| JkError::SiteChanged(format!("enlace sin token: {source_url}")))?;
+    let origin = origin_of(source_url).unwrap_or_else(|| "https://mp4.nu".to_string());
+    let rphp = format!("{origin}/r.php?h={token}");
+    client
+        .get_location(&rphp, Some("https://mp4.nu/"))
+        .await?
+        .ok_or_else(|| JkError::SiteChanged(format!("r.php no redirigió para {source_url}")))
+}
+
+/// La página que hay que abrir en la ventana integrada para una opción de Byse o un
+/// enlace de descarga: sigue `r.php` y, en Byse, pasa del embed a su página de descarga.
+pub async fn web_page(
+    client: &JkClient,
+    kind: crate::download::PelisWebKind,
+    source_url: &str,
+) -> Result<String> {
+    let target = web_target(client, source_url).await?;
+    match kind {
+        crate::download::PelisWebKind::Byse => byse_download_page(&target).ok_or_else(|| {
+            JkError::SiteChanged(format!("redirección de Byse inesperada: {target}"))
+        }),
+        crate::download::PelisWebKind::Link => {
+            let parsed = url::Url::parse(target.trim())
+                .map_err(|e| JkError::SiteChanged(format!("URL de descarga inválida: {e}")))?;
+            if !matches!(parsed.scheme(), "http" | "https") {
+                return Err(JkError::SiteChanged(format!(
+                    "URL de descarga no válida: {target}"
+                )));
+            }
+            Ok(parsed.to_string())
+        }
+    }
 }
 
 /// La `streaming_url` de la respuesta JSON de Vidara.
@@ -230,6 +304,12 @@ pub async fn resolve(client: &JkClient, option_url: &str) -> Result<Resolved> {
         resolve_vidara(client, &embed).await
     } else if host == "okhd.nu" || host.ends_with(".okhd.nu") {
         resolve_okhd(client, &embed).await
+    } else if byse_download_page(&embed).is_some() {
+        // Byse se descarga en una ventana integrada, no con yt-dlp: aquí solo se piden
+        // calidades y esta opción no pasa por `option_info`.
+        Err(JkError::Unsupported(
+            "Byse se descarga desde su página en una ventana integrada".into(),
+        ))
     } else {
         let shown = if host.is_empty() {
             "desconocido".to_string()
