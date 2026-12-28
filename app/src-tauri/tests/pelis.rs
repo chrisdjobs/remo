@@ -4,7 +4,8 @@
 use std::path::Path;
 
 use remo_lib::catalog;
-use remo_lib::jkanime::Site;
+use remo_lib::download::PelisWebKind;
+use remo_lib::jkanime::{JkClient, Site};
 use remo_lib::library;
 use remo_lib::pelisforte::movie::{self, ServerKind};
 use remo_lib::pelisforte::{resolve, search};
@@ -189,6 +190,50 @@ fn mp4_token_keeps_plus_signs() {
     );
     assert_eq!(resolve::mp4_token("https://mp4.nu/"), None);
     assert_eq!(resolve::mp4_token("https://mp4.nu/?h="), None);
+}
+
+#[test]
+fn byse_download_page_from_embed() {
+    assert_eq!(
+        resolve::byse_download_page("https://byseraguci.com/e/bwjl5kaqy7yk/L0D1SE-18LA.mp4")
+            .as_deref(),
+        Some("https://byseraguci.com/download/bwjl5kaqy7yk")
+    );
+    // La forma /d/<código>/… también se acepta
+    assert_eq!(
+        resolve::byse_download_page("https://byseraguci.com/d/abc123/titulo.mp4").as_deref(),
+        Some("https://byseraguci.com/download/abc123")
+    );
+    // Consulta y fragmento del embed no pasan a la página de descarga
+    assert_eq!(
+        resolve::byse_download_page("https://byseraguci.com/e/abc/t.mp4?x=1#y").as_deref(),
+        Some("https://byseraguci.com/download/abc")
+    );
+    // Otras páginas del sitio no son un embed de Byse
+    assert_eq!(resolve::byse_download_page("https://byseraguci.com/"), None);
+    assert_eq!(
+        resolve::byse_download_page("https://byseraguci.com/e/"),
+        None
+    );
+    assert_eq!(
+        resolve::byse_download_page("https://byseraguci.com/embed/abc"),
+        None
+    );
+    assert_eq!(
+        resolve::byse_download_page("ftp://byseraguci.com/e/abc"),
+        None
+    );
+}
+
+#[tokio::test]
+async fn web_pages_require_token() {
+    let client = JkClient::new();
+    for kind in [PelisWebKind::Byse, PelisWebKind::Link] {
+        let err = resolve::web_page(&client, kind, "https://mp4.nu/download.php")
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("enlace sin token"), "{err}");
+    }
 }
 
 #[test]

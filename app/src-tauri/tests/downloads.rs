@@ -15,7 +15,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use remo_lib::download::{
-    DownloadManager, EpisodeRequest, Job, PelisJob, PelisRequest, Status, YoutubeRequest,
+    DownloadManager, EpisodeRequest, Job, PelisJob, PelisRequest, PelisWebJob, PelisWebKind,
+    PelisWebRequest, Status, YoutubeRequest,
 };
 use remo_lib::jkanime::JkClient;
 use remo_lib::library::{self, Layout};
@@ -535,6 +536,7 @@ fn old_queue_entries_load_without_youtube_fields() {
     assert!(jobs[0].video_url.is_none());
     assert!(jobs[0].video_title.is_none());
     assert!(jobs[0].pelis.is_none());
+    assert!(jobs[0].pelis_web.is_none());
 }
 
 #[test]
@@ -680,5 +682,180 @@ async fn pelis_bad_option_fails_permanently() {
         other => panic!("debería fallar sin reintentar, está en {other:?}"),
     }
     assert_eq!(job.attempts, 1, "un fallo permanente no se reintenta");
+    let _ = std::fs::remove_dir_all(lib);
+}
+
+fn web_request(kind: PelisWebKind, source_url: &str, server: &str) -> PelisWebRequest {
+    PelisWebRequest {
+        name: "La Odisea (2026)".into(),
+        url: "https://www2.pelisforte.se/pelicula/la-odisea-2026-1794173400".into(),
+        pelis_web: PelisWebJob {
+            source_url: source_url.into(),
+            server: server.into(),
+            language: "Español Latino".into(),
+            quality: Some("1080-HD".into()),
+            kind,
+        },
+    }
+}
+
+#[test]
+fn pelis_web_job_serializes_for_the_frontend() {
+    let job = PelisWebJob {
+        source_url: "https://mp4.nu/download.php?h=TOKEN".into(),
+        server: "Megaup".into(),
+        language: "Español Latino".into(),
+        quality: Some("1080-HD".into()),
+        kind: PelisWebKind::Link,
+    };
+    let value = serde_json::to_value(&job).unwrap();
+    assert_eq!(value["kind"], "link");
+    assert_eq!(value["source_url"], "https://mp4.nu/download.php?h=TOKEN");
+    assert_eq!(value["quality"], "1080-HD");
+    assert_eq!(serde_json::to_value(PelisWebKind::Byse).unwrap(), "byse");
+    let back: PelisWebJob = serde_json::from_value(value).unwrap();
+    assert_eq!(back, job);
+    // Una cola sin `quality` (Byse no elige calidad hasta su página) también carga
+    let minimal: PelisWebJob = serde_json::from_value(serde_json::json!({
+        "source_url": "https://mp4.nu/?h=TOKEN",
+        "server": "Byse",
+        "language": "Español Latino",
+        "kind": "byse"
+    }))
+    .unwrap();
+    assert!(minimal.quality.is_none());
+    assert_eq!(minimal.kind, PelisWebKind::Byse);
+}
+
+#[tokio::test]
+async fn pelis_web_jobs_have_movie_path_and_are_deduplicated() {
+    let app = tauri::test::mock_app();
+    let dm = DownloadManager::new(1, JkClient::new(), None);
+    let lib = temp_library("pelis-web");
+    // Origen local sin servidor: el trabajo sigue activo (reintenta) sin salir a la red
+    let source = "http://127.0.0.1:9/download.php?h=TOKEN";
+    let ids = dm.enqueue_pelis_web(
+        app.handle(),
+        &lib,
+        Layout::Simple,
+        vec![
+            web_request(PelisWebKind::Link, source, "Megaup"),
+            web_request(PelisWebKind::Byse, "http://127.0.0.1:9/?h=OTRO", "Byse"),
+        ],
+    );
+    assert_eq!(ids.len(), 1);
+    let job = dm.jobs().into_iter().find(|j| j.id == ids[0]).unwrap();
+    assert_eq!(job.anime, "La Odisea (2026)");
+    assert!(job.is_movie);
+    assert_eq!((job.season, job.episode), (1, 1));
+    assert!(job.pelis.is_none());
+    assert!(
+        job.output
+            .ends_with("La Odisea (2026)/La Odisea (2026).mp4"),
+        "{}",
+        job.output.display()
+    );
+    let web = job
+        .pelis_web
+        .clone()
+        .expect("datos de la ventana integrada");
+    assert_eq!(web.server, "Megaup");
+    assert_eq!(web.language, "Español Latino");
+    assert_eq!(web.quality.as_deref(), Some("1080-HD"));
+    assert_eq!(web.kind, PelisWebKind::Link);
+    assert_eq!(job.label(), "La Odisea (2026)");
+    // Repetir la misma película mientras sigue activa no crea otro trabajo
+    let again = dm.enqueue_pelis_web(
+        app.handle(),
+        &lib,
+        Layout::Simple,
+        vec![web_request(
+            PelisWebKind::Byse,
+            "http://127.0.0.1:9/?h=OTRO",
+            "Byse",
+        )],
+    );
+    assert!(again.is_empty(), "la película ya estaba en cola");
+    for id in ids {
+        dm.cancel(app.handle(), id);
+    }
+    let _ = std::fs::remove_dir_all(lib);
+}
+
+#[tokio::test]
+async fn pelis_web_without_token_fails_permanently() {
+    let app = tauri::test::mock_app();
+    let dm = DownloadManager::new(1, JkClient::new(), None);
+    let lib = temp_library("pelis-web-fail");
+    // Sin token falla antes de abrir ninguna ventana ni pedir nada a la red
+    let ids = dm.enqueue_pelis_web(
+        app.handle(),
+        &lib,
+        Layout::Simple,
+        vec![web_request(PelisWebKind::Byse, "https://mp4.nu/", "Byse")],
+    );
+    let job = wait_for(&dm, ids[0], 20, |s| matches!(s, Status::Failed { .. })).await;
+    match &job.status {
+        Status::Failed { message } => {
+            assert!(message.contains("enlace sin token"), "mensaje: {message}")
+        }
+        other => panic!("debería fallar sin reintentar, está en {other:?}"),
+    }
+    assert_eq!(job.attempts, 1, "un fallo permanente no se reintenta");
+    let _ = std::fs::remove_dir_all(lib);
+}
+
+#[tokio::test]
+async fn restore_pauses_active_web_jobs() {
+    let app = tauri::test::mock_app();
+    let lib = temp_library("pelis-web-restore");
+    let state = lib.join("downloads.json");
+    let output = library::output_path(&lib, Layout::Jellyfin, "La Odisea (2026)", true, 1, 1);
+    std::fs::create_dir_all(output.parent().unwrap()).unwrap();
+    // La cola tal como quedó al cerrarse la app con la ventana integrada abierta
+    let saved = vec![Job {
+        id: 1,
+        anime: "La Odisea (2026)".into(),
+        anime_url: "https://www2.pelisforte.se/pelicula/la-odisea-2026-1794173400".into(),
+        is_movie: true,
+        season: 1,
+        episode: 1,
+        output: output.clone(),
+        status: Status::Downloading {
+            percent: None,
+            speed: None,
+            eta: None,
+        },
+        attempts: 0,
+        video_url: None,
+        video_title: None,
+        yt_format: None,
+        pelis: None,
+        pelis_web: Some(PelisWebJob {
+            source_url: "https://mp4.nu/download.php?h=TOKEN".into(),
+            server: "Megaup".into(),
+            language: "Español Latino".into(),
+            quality: Some("1080-HD".into()),
+            kind: PelisWebKind::Link,
+        }),
+    }];
+    std::fs::write(&state, serde_json::to_string(&saved).unwrap()).unwrap();
+
+    // "Reabrir la app": la ventana integrada necesita al usuario, así que queda en pausa
+    let dm = DownloadManager::new(1, JkClient::new(), Some(state));
+    dm.restore(app.handle());
+    let jobs = dm.jobs();
+    assert_eq!(jobs.len(), 1);
+    assert!(
+        matches!(jobs[0].status, Status::Paused),
+        "una descarga integrada activa no se retoma sola: {:?}",
+        jobs[0].status
+    );
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(
+        matches!(dm.jobs()[0].status, Status::Paused),
+        "no debe abrirse ninguna ventana al restaurar: {:?}",
+        dm.jobs()[0].status
+    );
     let _ = std::fs::remove_dir_all(lib);
 }

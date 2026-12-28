@@ -376,3 +376,23 @@ async fn fetch_qualities(
     }
     Ok(qualities)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn origin_of_keeps_scheme_and_host() {
+        assert_eq!(
+            origin_of("https://mp4.nu/?h=x").as_deref(),
+            Some("https://mp4.nu")
+        );
+        assert_eq!(
+            origin_of("http://127.0.0.1:8080/a?b").as_deref(),
+            Some("http://127.0.0.1:8080")
+        );
+        assert_eq!(origin_of("ftp://mp4.nu/?h=x"), None);
+        assert_eq!(origin_of("sin esquema"), None);
+        assert_eq!(origin_of("https:///ruta"), None);
+    }
+}
