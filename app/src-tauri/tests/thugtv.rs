@@ -7,7 +7,7 @@ use remo_lib::thugtv::detail::{
     MediaType, ThugtvRef, canonical_url, parse_movie, parse_season, parse_tv, parse_url,
 };
 use remo_lib::thugtv::search::{parse_search, search_url};
-use remo_lib::thugtv::{falcon, hls, language_code, poka};
+use remo_lib::thugtv::{direct, falcon, hls, language_code, poka};
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(
@@ -553,4 +553,312 @@ fn poka_decrypt_and_url_helpers() {
         Err(JkError::SiteChanged(_))
     ));
     assert!(poka::parse_response("{}").unwrap().is_empty());
+}
+
+// ---------------------------------------------------------------- direct servers
+
+#[test]
+fn direct_request_paths() {
+    assert_eq!(
+        direct::stream_path(MediaType::Movie, 940009, None, None),
+        "/stream/movie/940009"
+    );
+    assert_eq!(
+        direct::stream_path(MediaType::Tv, 1399, Some(1), Some(2)),
+        "/stream/tv/1399/1/2"
+    );
+    assert_eq!(
+        direct::stream_request_path(MediaType::Movie, 940009, Some(" tt18270542 "), None, None),
+        "/stream/movie/940009?imdb=tt18270542"
+    );
+    assert_eq!(
+        direct::stream_request_path(MediaType::Tv, 1399, None, Some(1), Some(1)),
+        "/stream/tv/1399/1/1"
+    );
+    assert_eq!(
+        direct::direct_path(
+            direct::DirectProvider::Prime,
+            MediaType::Movie,
+            940009,
+            None,
+            None
+        ),
+        "/stream/direct/prime/movie/940009"
+    );
+    assert_eq!(
+        direct::direct_path(
+            direct::DirectProvider::Prime,
+            MediaType::Tv,
+            1399,
+            Some(1),
+            Some(2)
+        ),
+        "/stream/direct/prime/tv/1399/1/2"
+    );
+    assert_eq!(
+        direct::direct_path(
+            direct::DirectProvider::Knight,
+            MediaType::Movie,
+            27205,
+            None,
+            None
+        ),
+        "/stream/direct/moviebox-edge/movie/27205"
+    );
+    assert_eq!(
+        direct::direct_path(
+            direct::DirectProvider::Velvet,
+            MediaType::Movie,
+            27205,
+            None,
+            None
+        ),
+        "/stream/direct/moviebox/movie/27205"
+    );
+}
+
+#[test]
+fn citadel_stream_parses_movie_and_tv_sources() {
+    let movie =
+        direct::parse_stream(&fixture("thugtv-stream-movie.json"), MediaType::Movie).unwrap();
+    assert!(movie.url.starts_with(
+        "https://img1.fcxmb.com/hls_mps/17f30b962bf3f2d873e83c3d6b6154a299ed365b/720/index_266.m3u8?"
+    ));
+    assert_eq!(movie.quality.as_deref(), Some("720p"));
+    assert_eq!(movie.heights, [720, 480]);
+    assert_eq!(movie.variants.len(), 2);
+    assert_eq!(movie.variants[0].label, "720p");
+    assert_eq!(movie.variants[0].height, Some(720));
+    assert_eq!(movie.variants[1].label, "480p");
+    assert_eq!(movie.variants[1].height, Some(480));
+    assert_eq!(
+        movie
+            .audios
+            .iter()
+            .map(|audio| (audio.lang.as_str(), audio.label.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("en", "English"),
+            ("hi", "Hindi"),
+            ("ta", "Tamil"),
+            ("te", "Telugu")
+        ]
+    );
+    assert!(movie.audios.iter().all(|audio| audio.heights == [720, 480]));
+    assert_eq!(movie.subtitles.len(), 1);
+    assert_eq!(movie.subtitles[0].lang, "en");
+    assert_eq!(movie.subtitles[0].label, "English");
+    assert!(movie.subtitles[0].url.ends_with("/English.vtt"));
+
+    let tv = direct::parse_stream(&fixture("thugtv-stream-tv.json"), MediaType::Tv).unwrap();
+    assert!(tv.url.starts_with(
+        "https://img1.hscow.com/hls_mps/7db09f7d75fb9f4e82e5c94a5c2cbf31eec22c56/720/index_287.m3u8?"
+    ));
+    assert_eq!(tv.heights, [720, 480]);
+    assert_eq!(
+        tv.audios
+            .iter()
+            .map(|audio| audio.lang.as_str())
+            .collect::<Vec<_>>(),
+        ["en", "hi", "ta", "te", "kn"]
+    );
+    assert_eq!(tv.subtitles.len(), 1);
+    assert!(tv.subtitles[0].url.ends_with("/English_1.vtt"));
+}
+
+#[test]
+fn citadel_stream_reports_pending_and_missing_copies() {
+    assert!(matches!(
+        direct::parse_stream(r#"{"sources":[],"pending":true}"#, MediaType::Movie),
+        Err(JkError::NotFound(message)) if message.contains("cargando")
+    ));
+    assert!(matches!(
+        direct::parse_stream(r#"{"sources":[],"pending":false}"#, MediaType::Movie),
+        Err(JkError::NotFound(_))
+    ));
+    // A movie response has no TV castle source.
+    assert!(matches!(
+        direct::parse_stream(&fixture("thugtv-stream-movie.json"), MediaType::Tv),
+        Err(JkError::NotFound(_))
+    ));
+    assert!(matches!(
+        direct::parse_stream("{}", MediaType::Movie),
+        Err(JkError::SiteChanged(_))
+    ));
+    assert!(matches!(
+        direct::parse_stream("not json", MediaType::Movie),
+        Err(JkError::SiteChanged(_))
+    ));
+    let embed_only =
+        r#"{"sources":[{"id":"server-vidly","type":"embed","url":"https://x"}],"pending":false}"#;
+    assert!(matches!(
+        direct::parse_stream(embed_only, MediaType::Movie),
+        Err(JkError::NotFound(_))
+    ));
+}
+
+#[test]
+fn direct_parse_prime_knight_and_velvet_sources() {
+    let prime = direct::parse_direct(&fixture("thugtv-prime-movie.json")).unwrap();
+    assert!(
+        prime
+            .url
+            .starts_with("https://media2.thugtv.st/api/pv2/direct-media.m3u8?ticket=")
+    );
+    assert_eq!(prime.quality.as_deref(), Some("Auto"));
+    assert!(prime.heights.is_empty());
+    assert!(prime.variants.is_empty());
+    assert_eq!(prime.audios.len(), 2);
+    assert_eq!(prime.audios[0].lang, "en");
+    assert_eq!(prime.audios[0].label, "English");
+    assert_eq!(prime.audios[0].url, prime.url);
+    assert_eq!(prime.audios[1].lang, "ta");
+    assert_eq!(prime.audios[1].label, "Tamil");
+    assert!(
+        prime.audios[1]
+            .url
+            .starts_with("https://img1.hscow.com/hls/")
+    );
+    assert!(prime.audios[0].heights.is_empty());
+    assert!(prime.subtitles.is_empty());
+
+    let knight = direct::parse_direct(&fixture("thugtv-knight-movie.json")).unwrap();
+    assert!(knight.url.starts_with("https://knight.thugtvrelay.icu/kv/"));
+    assert_eq!(knight.quality.as_deref(), Some("1080p"));
+    assert_eq!(knight.heights, [1080]);
+    assert!(knight.variants.is_empty());
+    assert!(knight.audios.is_empty());
+    assert_eq!(knight.subtitles.len(), 16);
+    assert_eq!(
+        knight
+            .subtitles
+            .iter()
+            .map(|sub| sub.lang.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "ar", "bn", "en", "es", "fil", "fr", "ha", "hi", "id", "ms", "pa", "pt", "ru", "sw",
+            "ur", "zh"
+        ]
+    );
+    assert_eq!(knight.subtitles[2].label, "English");
+    assert_eq!(knight.subtitles[3].label, "Español");
+    assert!(knight.subtitles.iter().all(|sub| {
+        sub.url
+            .starts_with("https://media2.thugtv.st/knight/direct-media.png?ticket=")
+    }));
+
+    let velvet = direct::parse_direct(&fixture("thugtv-moviebox-movie.json")).unwrap();
+    assert!(
+        velvet
+            .url
+            .starts_with("https://media2.thugtv.st/api/stream/direct-media.m3u8?ticket=")
+    );
+    assert_eq!(velvet.quality.as_deref(), Some("1080p"));
+    assert_eq!(velvet.heights, [1080]);
+    assert_eq!(velvet.audios.len(), 1);
+    assert_eq!(velvet.audios[0].lang, "en");
+    assert_eq!(velvet.audios[0].label, "Multi-Audio (Velvet)");
+    assert_eq!(velvet.audios[0].url, velvet.url);
+    assert_eq!(velvet.audios[0].heights, [1080]);
+    assert!(velvet.subtitles.is_empty());
+}
+
+#[test]
+fn direct_response_statuses_become_provider_messages() {
+    for (status, message) in [
+        ("unavailable", "No exact web-player title match"),
+        (
+            "delivery_unavailable",
+            "Prime stream is not reachable right now",
+        ),
+        (
+            "upstream_error",
+            "Prime is busy right now; try again shortly",
+        ),
+    ] {
+        let json = format!(r#"{{"status":"{status}","error":"{message}"}}"#);
+        match direct::parse_direct(&json) {
+            Err(JkError::NotFound(found)) => assert_eq!(found, message),
+            other => panic!("expected NotFound for {status}, got {other:?}"),
+        }
+    }
+    assert!(matches!(
+        direct::parse_direct(r#"{"status":"unavailable"}"#),
+        Err(JkError::NotFound(_))
+    ));
+    assert!(matches!(
+        direct::parse_direct(r#"{"status":"ready"}"#),
+        Err(JkError::SiteChanged(_))
+    ));
+    assert!(matches!(
+        direct::parse_direct(r#"{"status":"ready","source":{}}"#),
+        Err(JkError::SiteChanged(_))
+    ));
+    assert!(matches!(
+        direct::parse_direct("{}"),
+        Err(JkError::SiteChanged(_))
+    ));
+    assert!(matches!(
+        direct::parse_direct("not json"),
+        Err(JkError::SiteChanged(_))
+    ));
+}
+
+#[test]
+fn direct_http_404_unknown_provider_is_unsupported() {
+    let unknown = r#"{"message":"Unknown direct provider","error":"Not Found","statusCode":404}"#;
+    match direct::parse_direct_http(404, unknown) {
+        Err(JkError::Unsupported(message)) => assert_eq!(message, "Unknown direct provider"),
+        other => panic!("expected Unsupported, got {other:?}"),
+    }
+    assert!(matches!(
+        direct::parse_direct_http(404, r#"{"message":"Missing","error":"Not Found"}"#),
+        Err(JkError::NotFound(message)) if message == "Missing"
+    ));
+    assert!(matches!(
+        direct::parse_direct_http(404, "<html>no</html>"),
+        Err(JkError::NotFound(_))
+    ));
+    assert!(matches!(
+        direct::parse_direct_http(500, "boom"),
+        Err(JkError::Unavailable(_))
+    ));
+    let media = direct::parse_direct_http(200, &fixture("thugtv-prime-movie.json")).unwrap();
+    assert_eq!(media.audios.len(), 2);
+}
+
+#[test]
+fn direct_masters_enrich_heights_and_languages() {
+    let master = fixture("thugtv-knight-master.m3u8");
+    let mut knight = direct::parse_direct(&fixture("thugtv-knight-movie.json")).unwrap();
+    assert_eq!(knight.heights, [1080]);
+    assert!(knight.audios.is_empty());
+    direct::apply_master(&mut knight, &master).unwrap();
+    assert_eq!(knight.heights, [1080]);
+    assert_eq!(knight.audios.len(), 1);
+    assert_eq!(knight.audios[0].lang, "en");
+    assert_eq!(knight.audios[0].label, "English");
+    assert_eq!(knight.audios[0].url, knight.url);
+    assert_eq!(knight.audios[0].heights, [1080]);
+
+    let mut velvet = direct::parse_direct(&fixture("thugtv-moviebox-movie.json")).unwrap();
+    assert_eq!(velvet.audios[0].label, "Multi-Audio (Velvet)");
+    direct::apply_master(&mut velvet, &master).unwrap();
+    assert_eq!(velvet.audios.len(), 1);
+    assert_eq!(velvet.audios[0].label, "English");
+    assert_eq!(velvet.audios[0].url, velvet.url);
+
+    // A master without audio renditions keeps the declared audio tracks.
+    let video_only = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000,RESOLUTION=1280x720\n720.m3u8\n";
+    let mut velvet = direct::parse_direct(&fixture("thugtv-moviebox-movie.json")).unwrap();
+    direct::apply_master(&mut velvet, video_only).unwrap();
+    assert_eq!(velvet.heights, [720]);
+    assert_eq!(velvet.audios.len(), 1);
+    assert_eq!(velvet.audios[0].label, "Multi-Audio (Velvet)");
+    assert_eq!(velvet.audios[0].heights, [720]);
+
+    assert!(matches!(
+        direct::apply_master(&mut knight, "<html>not a playlist</html>"),
+        Err(JkError::SiteChanged(_))
+    ));
 }

@@ -173,6 +173,47 @@ impl JkClient {
         .await
     }
 
+    /// GET that returns the status code and body for successful responses and 404s.
+    /// Transport errors and 5xx responses are retried like in [`Self::get_text`].
+    pub async fn get_text_status(&self, url: &str, referer: Option<&str>) -> Result<(u16, String)> {
+        let mut last = String::new();
+        for attempt in 0..self.retries {
+            if attempt > 0 {
+                tokio::time::sleep(Duration::from_millis(800 * u64::from(attempt))).await;
+            }
+            let mut req = self.http.get(url);
+            if let Some(r) = referer {
+                req = req.header(reqwest::header::REFERER, r);
+            }
+            match req.send().await {
+                Ok(resp) => {
+                    let status = resp.status();
+                    if status.is_success() || status == StatusCode::NOT_FOUND {
+                        let body = resp
+                            .text()
+                            .await
+                            .map_err(|e| JkError::Unavailable(e.to_string()))?;
+                        return Ok((status.as_u16(), body));
+                    }
+                    if status.is_server_error() {
+                        last = format!("HTTP {} en {url}", status.as_u16());
+                        log::warn!("{last} (intento {})", attempt + 1);
+                        continue;
+                    }
+                    return Err(JkError::Unavailable(format!(
+                        "HTTP {} en {url}",
+                        status.as_u16()
+                    )));
+                }
+                Err(e) => {
+                    last = crate::error_chain(&e);
+                    log::warn!("{url}: {last} (intento {})", attempt + 1);
+                }
+            }
+        }
+        Err(JkError::Unavailable(last))
+    }
+
     /// POST con cuerpo JSON y `Referer` (API de Vidara).
     pub async fn post_json<T: Serialize>(
         &self,

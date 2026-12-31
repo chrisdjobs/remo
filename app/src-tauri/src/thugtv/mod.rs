@@ -4,6 +4,7 @@
 //! without network access. The async helpers perform the API requests.
 
 pub mod detail;
+pub mod direct;
 pub mod falcon;
 pub mod hls;
 pub mod poka;
