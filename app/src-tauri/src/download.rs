@@ -46,6 +46,9 @@ pub enum Status {
         speed: Option<f64>,
         /// Segundos restantes.
         eta: Option<u64>,
+        /// Tamaño total en bytes, si se conoce (en HLS suele ser una estimación).
+        #[serde(default)]
+        size: Option<u64>,
     },
     /// Pausado por el usuario; los fragmentos descargados se conservan.
     Paused,
@@ -1582,6 +1585,7 @@ impl DownloadManager {
                 percent: None,
                 speed: None,
                 eta: None,
+                size: None,
             },
         );
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -1693,6 +1697,7 @@ fn scale_progress(status: Status, stage: usize, total: usize) -> Status {
             percent: Some(percent),
             speed,
             eta,
+            size,
         } => {
             let stage = stage.min(total.saturating_sub(1)) as f64;
             let overall = (stage + percent.clamp(0.0, 100.0) / 100.0) / total as f64 * 100.0;
@@ -1700,6 +1705,7 @@ fn scale_progress(status: Status, stage: usize, total: usize) -> Status {
                 percent: Some(overall.clamp(0.0, 100.0)),
                 speed,
                 eta,
+                size,
             }
         }
         other => other,
@@ -1813,10 +1819,13 @@ pub fn parse_progress(line: &str) -> Option<Status> {
         },
     }
     .map(|p| p.clamp(0.0, 100.0));
+    // En HLS `total_bytes` suele ser NA y solo hay una estimación (`total_bytes_estimate`).
+    let size = total.or(estimate).filter(|v| *v > 0.0).map(|v| v as u64);
     Some(Status::Downloading {
         percent,
         speed,
         eta: eta.map(|e| e.max(0.0) as u64),
+        size,
     })
 }
 
@@ -1905,13 +1914,14 @@ pub async fn episodes_on_disk(
 mod tests {
     use super::*;
 
-    fn pct(line: &str) -> (Option<f64>, Option<f64>, Option<u64>) {
+    fn pct(line: &str) -> (Option<f64>, Option<f64>, Option<u64>, Option<u64>) {
         match parse_progress(line) {
             Some(Status::Downloading {
                 percent,
                 speed,
                 eta,
-            }) => (percent, speed, eta),
+                size,
+            }) => (percent, speed, eta, size),
             other => panic!("no es progreso: {other:?}"),
         }
     }
@@ -1919,19 +1929,41 @@ mod tests {
     #[test]
     fn progress_lines_from_real_ytdlp_hls() {
         // Líneas reales de yt-dlp 2026.10.21 descargando un .m3u8 de jkanime
-        let (p, s, e) = pct("TW|1024|NA|64736672.0|362.55415878467|NA|0|364");
+        let (p, s, e, size) = pct("TW|1024|NA|64736672.0|362.55415878467|NA|0|364");
         assert_eq!(p, Some(0.0));
         assert!(s.unwrap() > 300.0);
         assert_eq!(e, None);
-        let (p, _, e) = pct("TW|5238514|NA|612627834.0|582273.5663224835|1071.8373871652145|4|364");
+        assert_eq!(size, Some(64736672), "sin total_bytes se usa la estimación");
+        let (p, _, e, size) =
+            pct("TW|5238514|NA|612627834.0|582273.5663224835|1071.8373871652145|4|364");
         assert!((p.unwrap() - 4.0 / 364.0 * 100.0).abs() < 1e-9);
         assert_eq!(e, Some(1071));
+        assert_eq!(size, Some(612627834));
     }
 
     #[test]
     fn progress_without_fragments_uses_bytes() {
-        let (p, _, _) = pct("TW|50|100|NA|10|5|NA|NA");
+        let (p, _, _, size) = pct("TW|50|100|999|10|5|NA|NA");
         assert_eq!(p, Some(50.0));
+        assert_eq!(size, Some(100), "total_bytes manda sobre la estimación");
+        let (_, _, _, size) = pct("TW|50|NA|NA|10|5|NA|NA");
+        assert_eq!(size, None);
+    }
+
+    #[test]
+    fn saved_downloading_without_size_still_loads() {
+        let status: Status = serde_json::from_str(
+            r#"{"state":"downloading","percent":30.0,"speed":1024.0,"eta":90}"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            status,
+            Status::Downloading {
+                percent: Some(p),
+                size: None,
+                ..
+            } if (p - 30.0).abs() < 1e-9
+        ));
     }
 
     #[test]
@@ -1960,14 +1992,19 @@ mod tests {
                 percent: Some(percent),
                 speed: Some(1.0),
                 eta: Some(2),
+                size: Some(1234),
             },
             stage,
             total,
         ) {
             Status::Downloading {
                 percent: Some(value),
+                size,
                 ..
-            } => value,
+            } => {
+                assert_eq!(size, Some(1234), "el tamaño se conserva al escalar");
+                value
+            }
             other => panic!("no es progreso: {other:?}"),
         };
         assert_eq!(pct(0.0, 0, 2), 0.0);
@@ -1981,6 +2018,7 @@ mod tests {
                 percent: None,
                 speed: None,
                 eta: None,
+                size: None,
             },
             1,
             2,
