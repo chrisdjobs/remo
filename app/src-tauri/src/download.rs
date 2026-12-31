@@ -202,6 +202,26 @@ pub struct PelisWebRequest {
     pub pelis_web: PelisWebJob,
 }
 
+/// Accepts a single value, `null`, or an array so saved queues from older versions
+/// (when only one audio and one subtitle could be chosen) still load.
+fn deserialize_one_or_many<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum OneOrMany<T> {
+        Many(Vec<T>),
+        One(T),
+    }
+    Ok(match Option::<OneOrMany<T>>::deserialize(deserializer)? {
+        Some(OneOrMany::Many(items)) => items,
+        Some(OneOrMany::One(item)) => vec![item],
+        None => Vec::new(),
+    })
+}
+
 /// Datos de un trabajo de ThugTV en la cola. La URL, las pistas y los enlaces se
 /// vuelven a resolver en cada intento porque los tokens caducan.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -209,12 +229,17 @@ pub struct ThugtvJob {
     /// URL canónica de la película o serie (`https://thugtv.cc/movie/<id>`).
     pub url: String,
     pub server: thugtv_resolve::Server,
-    /// Etiqueta o código del audio elegido; `None` usa la primera pista del servidor.
-    #[serde(default)]
-    pub audio: Option<String>,
-    /// Subtítulo elegido; `None` descarga sin subtítulo.
-    #[serde(default)]
-    pub subtitle: Option<thugtv_resolve::SubtitleOption>,
+    /// Etiquetas o códigos de los audios elegidos; vacío usa la primera pista del
+    /// servidor y el primero se combina con el vídeo.
+    #[serde(default, alias = "audio", deserialize_with = "deserialize_one_or_many")]
+    pub audios: Vec<String>,
+    /// Subtítulos elegidos; vacío descarga sin subtítulos.
+    #[serde(
+        default,
+        alias = "subtitle",
+        deserialize_with = "deserialize_one_or_many"
+    )]
+    pub subtitles: Vec<thugtv_resolve::SubtitleOption>,
     /// Altura máxima elegida (1080, 720…).
     pub height: u32,
 }
@@ -939,10 +964,10 @@ impl DownloadManager {
             match result {
                 Ok(plan) => {
                     log::debug!(
-                        "{}: {} · audio {:?} · {}p",
+                        "{}: {} · audios {:?} · {}p",
                         job.label(),
                         thugtv.server.label(),
-                        thugtv.audio,
+                        thugtv.audios,
                         thugtv.height
                     );
                     let stream_url = plan.primary.stream_url.clone();
@@ -1297,10 +1322,15 @@ async fn resolve_thugtv(
     } else {
         (Some(season), Some(episode))
     };
-    let audios: Vec<String> = job.audio.iter().cloned().collect();
-    let subtitles: Vec<thugtv_resolve::SubtitleOption> = job.subtitle.iter().cloned().collect();
     thugtv_resolve::resolve(
-        client, &info, season, episode, job.server, &audios, &subtitles, job.height,
+        client,
+        &info,
+        season,
+        episode,
+        job.server,
+        &job.audios,
+        &job.subtitles,
+        job.height,
     )
     .await
 }

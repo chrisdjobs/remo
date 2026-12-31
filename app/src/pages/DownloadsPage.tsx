@@ -62,9 +62,9 @@ function ytFormatLabel(f: YtFormat): string {
 function thugtvLabel(t: ThugtvJob): string {
   return [
     thugtvServerName(t.server),
-    t.audio,
+    t.audios.length ? t.audios.join(" + ") : null,
     t.height ? `${t.height}p` : null,
-    t.subtitle ? `sub ${t.subtitle.label}` : null,
+    t.subtitles.length ? `sub ${t.subtitles.map((x) => x.label).join(", ")}` : null,
   ]
     .filter(Boolean)
     .join(" · ");

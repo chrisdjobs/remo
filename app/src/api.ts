@@ -186,8 +186,8 @@ export const thugtvServerName = (s: ThugtvServer) =>
 export type ThugtvJob = {
   url: string;
   server: ThugtvServer;
-  audio: string | null;
-  subtitle: ThugtvSubtitleChoice;
+  audios: string[];
+  subtitles: ThugtvSubtitle[];
   height: number;
 };
 

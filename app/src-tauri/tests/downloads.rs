@@ -871,11 +871,11 @@ fn thugtv_job(url: &str, server: Server, audio: Option<&str>) -> ThugtvJob {
     ThugtvJob {
         url: url.into(),
         server,
-        audio: audio.map(str::to_string),
-        subtitle: Some(SubtitleOption {
+        audios: audio.map(str::to_string).into_iter().collect(),
+        subtitles: vec![SubtitleOption {
             lang: "es".into(),
             label: "Español".into(),
-        }),
+        }],
         height: 1080,
     }
 }
@@ -898,24 +898,33 @@ fn thugtv_job_serializes_for_the_frontend() {
     let job = ThugtvJob {
         url: "https://thugtv.cc/movie/940009".into(),
         server: Server::Falcon,
-        audio: Some("Español".into()),
-        subtitle: Some(SubtitleOption {
-            lang: "es".into(),
-            label: "Español".into(),
-        }),
+        audios: vec!["Español".into(), "English".into()],
+        subtitles: vec![
+            SubtitleOption {
+                lang: "es".into(),
+                label: "Español".into(),
+            },
+            SubtitleOption {
+                lang: "en".into(),
+                label: "English".into(),
+            },
+        ],
         height: 1080,
     };
     let value = serde_json::to_value(&job).unwrap();
     assert_eq!(value["url"], "https://thugtv.cc/movie/940009");
     assert_eq!(value["server"], "falcon");
-    assert_eq!(value["audio"], "Español");
-    assert_eq!(value["subtitle"]["lang"], "es");
-    assert_eq!(value["subtitle"]["label"], "Español");
+    assert_eq!(value["audios"], serde_json::json!(["Español", "English"]));
+    assert_eq!(value["subtitles"][0]["lang"], "es");
+    assert_eq!(value["subtitles"][0]["label"], "Español");
+    assert_eq!(value["subtitles"][1]["lang"], "en");
     assert_eq!(value["height"], 1080);
+    assert!(value.get("audio").is_none());
+    assert!(value.get("subtitle").is_none());
     let back: ThugtvJob = serde_json::from_value(value).unwrap();
     assert_eq!(back, job);
 
-    // audio y subtitle son opcionales
+    // audios y subtitles son opcionales
     let minimal: ThugtvJob = serde_json::from_value(serde_json::json!({
         "url": "https://thugtv.cc/tv/1399",
         "server": "poka",
@@ -923,8 +932,31 @@ fn thugtv_job_serializes_for_the_frontend() {
     }))
     .unwrap();
     assert_eq!(minimal.server, Server::Poka);
-    assert!(minimal.audio.is_none());
-    assert!(minimal.subtitle.is_none());
+    assert!(minimal.audios.is_empty());
+    assert!(minimal.subtitles.is_empty());
+
+    // Colas antiguas: un solo audio/subtítulo o `null` siguen cargando.
+    let legacy: ThugtvJob = serde_json::from_value(serde_json::json!({
+        "url": "https://thugtv.cc/movie/940009",
+        "server": "falcon",
+        "audio": "Español",
+        "subtitle": {"lang": "es", "label": "Español"},
+        "height": 1080
+    }))
+    .unwrap();
+    assert_eq!(legacy.audios, ["Español"]);
+    assert_eq!(legacy.subtitles.len(), 1);
+    assert_eq!(legacy.subtitles[0].label, "Español");
+    let legacy_null: ThugtvJob = serde_json::from_value(serde_json::json!({
+        "url": "https://thugtv.cc/movie/940009",
+        "server": "falcon",
+        "audio": null,
+        "subtitle": null,
+        "height": 1080
+    }))
+    .unwrap();
+    assert!(legacy_null.audios.is_empty());
+    assert!(legacy_null.subtitles.is_empty());
 
     let full = Job {
         id: 1,
@@ -945,7 +977,7 @@ fn thugtv_job_serializes_for_the_frontend() {
     };
     let value = serde_json::to_value(&full).unwrap();
     assert_eq!(value["thugtv"]["server"], "falcon");
-    assert_eq!(value["thugtv"]["subtitle"]["lang"], "es");
+    assert_eq!(value["thugtv"]["subtitles"][0]["lang"], "es");
     let back: Job = serde_json::from_value(value).unwrap();
     assert!(back.thugtv.is_some());
     assert_eq!(back.label(), "Ray Gunn (2026)");
@@ -960,7 +992,7 @@ async fn thugtv_jobs_have_movie_and_series_paths_and_are_deduplicated() {
     let mut duplicate_movie = thugtv_request("Ray Gunn (2026)", true, 1, 1);
     duplicate_movie.thugtv.server = Server::Poka;
     let mut duplicate_episode = thugtv_request("Severance", false, 1, 1);
-    duplicate_episode.thugtv.audio = Some("English".into());
+    duplicate_episode.thugtv.audios = vec!["English".into()];
     let ids = dm.enqueue_thugtv(
         app.handle(),
         &lib,

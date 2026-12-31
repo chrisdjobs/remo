@@ -340,8 +340,8 @@ fn enqueue_thugtv_downloads(
             thugtv: download::ThugtvJob {
                 url: args.url.clone(),
                 server: args.server,
-                audio: args.audio.clone(),
-                subtitle: args.subtitle.clone(),
+                audios: args.audio.iter().cloned().collect(),
+                subtitles: args.subtitle.iter().cloned().collect(),
                 height: args.height,
             },
         })
