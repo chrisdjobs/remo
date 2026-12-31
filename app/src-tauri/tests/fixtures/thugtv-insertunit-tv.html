@@ -1,0 +1,524 @@
+
+    <html>
+    <head>
+        <meta charset="utf-8">
+        <meta name="robots" content="noindex,nofollow,noarchive">
+        <title>Игра престолов (8 сезон) - 1 серия</title>
+	<style>
+		body {
+			margin: 0;
+			background-color: black !important;
+		}
+
+		#player {
+			width: 100%;
+		}
+
+        #player > .placeholder {
+			color: white;
+        }
+	</style>
+
+<script data-name="mms">
+	!function(){
+		var w=window,k='MediaSource',MS=w[k]||w['WebKit'+k],MMS=w['Managed'+k];
+		if(!MS&&MMS)w[k]=MMS;
+	}();
+</script>
+
+<script data-name="main">
+	var playerBase= "https://cdn.jsdelivr.net/npm/player-venom@0.3.8/dist/", app,tryLoad=1, tracker, lastTracker = 0,
+		embedHost= "api.insertunit.ws",
+		consumerHost= "zombie-film.com-embed", 
+		consumerId= 4 ,
+		ancestorOrigins= location.ancestorOrigins && Array.from ? Array.from(location.ancestorOrigins) : [],
+		id= 859855 , franchiseID= 1 , unixTime= 1798684873 , lol = ', a54cba7c="d91d8d51"';
+	var lok = 1, a54cba7c= "98cfd5a4";
+	var isEmbedded; try { isEmbedded = self !== top; } catch (e) {isEmbedded = true}
+	var sameOrigin; try { sameOrigin = top.location.origin === location.origin } catch(e) {}
+	if(isEmbedded&&!sameOrigin){
+		_s('frame','sub','',{host:location.hostname.split('.',1)[0].replace(/api\d+/,'api{0}')});
+		addEventListener('message',function(e){if('ping'==e.data)e.source.postMessage('pong',e.origin)});
+	}
+	if (isEmbedded&& !sameOrigin&& window.fetch&& window.URL&& !/(greenfilm\.vip|vsetam.net|zetfi?l?i?x(main|24|s)?\.\w{2,4})$/.test(consumerHost||'')) { 
+		
+		var url = new URL(location.href), re = /^api\d+\./;
+		if (re.test(url.hostname)) {
+			url.hostname = url.hostname.replace(re, 'api.');
+			fetch(url.origin+'/ping/',{method:'head'}).then(function (r) {
+				url.searchParams.set('host', new URL(document.referrer).hostname);
+				if(r.status===200)location.href=url.href;
+			})
+		}
+	}
+	var ua = navigator.userAgent
+		.replace(/(\sMobile\/\S+| \(KHTML, like Gecko\)|Mozilla\/5\.0 \(| like Mac OS X\))/,'')
+		.replace(/(iPhone); CPU iPhone/,'$1')
+		.replace('Mobile', 'M')
+		.replace('Safari', 'S')
+		.replace(/(OS\s\d+)(_\d+)+/g,'$1')
+		.replace(/(\d+)(\.\d+)+/g,'$1')
+		.replace(/\sAppleWebKit\/\d+/, ''),
+		iPhone= ~ua.indexOf('iPhone') && ua.indexOf('Windows')<0 ?'iPhone' :'other';
+	setTimeout(function sEmbed(hit) {
+		_s('frame',hit||'embed',isEmbedded?'embed':'top',
+			{type:sameOrigin?'same':'diff',label:iPhone,host:consumerHost})
+		if(!hit) setTimeout(sEmbed,6e4,'embed1m');
+	},1000);
+	addEventListener('error',function (e,f,l,c){
+		try {
+			e=e|| '';
+			f=f|| e.filename||'';
+			l=l|| e.lineno;
+			c=c|| e.colno;
+			var lc = (l || c) ? l + ':' + c : '',
+				m = (e.message || e).toString().replace(/\n/g,'')
+					.replace('Uncaught SecurityError: Blocked a frame with origin','blockFR')
+					.replace('from accessing a cross-origin frame','')
+					.replace(/https?:\/\/api\d+/,'api.')
+					.replace("token ')'",'token )')
+					.replace(/uncaught(?:\sexception)?\s+/i,'');
+			_s('window','error',lc+f,{label: m});
+		} catch (e) {
+			_s('window','error','',{label:'WTF_'+e});
+		}
+		var n = document.getElementById('player'), p;
+		if (n && !app) {
+			n.style.border = '1px dashed red';
+			p = document.createElement('p');
+			p.innerText = m;
+			p.style.color = 'red';
+			n.appendChild(p);
+		}
+    });
+	function __s(s){
+		new Image().src = "https://s.myangular.life/player?"+s;
+	}
+
+	
+
+	function _s(c,h,s,o) {
+		var e='cat='+c+ '&hit='+h+ (s?'&sub='+s:'');
+		if(o) for(var k in o){e+='&'+k+'='+o[k]}
+		__s(e)
+	}
+
+	function loadScript(src, ok, err) {
+		var s=document.createElement('script');
+		s.src=src; s.onload=ok; s.onerror=err;
+		document.head.appendChild(s)
+	}
+
+	function makePlayer(opts) {
+		if (!window.VenomPlayer) {
+			if(tryLoad==1){
+				playerBase="https://unpkg.com/player-venom@0.3.8/dist/";
+				loadScript(playerBase+'player.js',
+					function(){setTimeout(function(){makePlayer(opts)},1000)},
+					function(){_s('window','error','',{label:'PLAYER_LOAD_FAIL_UNPKG'})}
+				)
+			}
+			throw 'PLAYER_LOAD_FAIL_'+tryLoad++; 
+		}
+		if (VenomPlayer.isMobile) try {
+			localStorage.removeItem('player.volume')
+		} catch (e) {}
+
+		Object.assign(opts, {
+			container: document.getElementById('player'),
+			publicPath: playerBase,
+			ads: adsConfig,
+			defaultPoster:'',
+			speed: [1, 1.1, 1.25, 1.5, 1.75, 2],
+			volume:1,
+			preventExternalSilencing:true,
+			aspectRatio: isEmbedded ? 'fill' : '16:9',
+			mini:320,
+			reportUrl: 'https://apicollaps.cc/bug-report',
+			stats: ['wss://s.myangular.life/ws?ref_id=4'],
+			hlsNativeQuality: 'resolutionFilter', 
+			hlsNativeParam:true,
+			 
+			theme: "classic",
+			cssVars:{"color-text":"rgba(255,255,255,1)","border-radius":"0rem","color-buttons":"rgba(255,255,255,1)","color-primary":"rgba(0,217,231,1)","background-color-primary":"rgba(0,0,0,0.6)","button-icon-color":"rgba(255,255,255,1)"},
+			time:  0 ,
+			soundBlock: "delete",
+			autoLandscape:true,
+			preview: {interval:5,width:160,height:90,spriteSize:100,rowSize:10,src:"https://hye1eaipby4w.interkh.com/thumb/1268808/desktop/${spriteNum}.webp?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873",firstNum:1,pad:1},
+			p2p: Object.assign({
+				packetSize: 16e3,
+				rtc: {
+					peerConnection: {
+						iceServers: [
+							{ urls: "stun:stun.l.google.com:19302" },
+							{ urls: "stun:stun.fastscr.cc:3480" },
+							{
+								urls: "turn:turn.zcvh.net:443",
+								username: 'brucewayne',
+								credential: '54321'
+							},
+							{
+								urls: "turns:turn.zcvh.net:443",
+								username: 'brucewayne',
+								credential: '54321'
+							}
+						],
+						bundlePolicy: "max-compat"
+					}
+				},
+				ch: function(manifestUrl, live, type) {
+					if (live) return manifestUrl.split('/').at(-1).split('.')[0];
+					var u = new URL(manifestUrl), m;
+					if (type.startsWith('dash_')) {
+						m = u.pathname.match(/\/(\d+)\.mpd$/)
+						return m
+							? m[1] + type.slice(-2)
+							: u.pathname;
+					}
+					m = u.pathname
+						.match(/\/(\w+)\/(?:1080_)?(\w+)\.mp4(?:\/tracks\/)?(.*)\/master.m3u8/);
+					return m
+						? m.slice(1).filter(Boolean).join('_')
+						: `${u.pathname}${u.search}`;
+				},
+				fragDash: function(r) {
+					
+					var m = new URL(r.url).pathname.match(/\/(\d+)\.\d+(?:-\dch)?(?:-(\d+))?\/(\d+)\.webm$/),
+						l = m[2] ? m[1] + '.' + m[2] : m[1];
+					l = l.replace(/(\.[1-9]\d*0)$/, '$11'); 
+					return { type: r.mediaType, level: +l, sn: +m[3] };
+				},
+				fragHls: function(f) {
+					var m = f.relurl.match(/seg-(\d+)-[av](\d+)\.ts/);
+					return { type: f.type, level: +m[2], sn: +m[1] };
+				}
+			},opts.p2p),
+			ui: Object.assign({
+				titleOnlyOnFullscreen:  false ,
+				pip:  true ,
+				about: false,
+				share:  true 
+			}, opts.ui),
+			translations: {en:{ screen: 'intro', repeat: 'repeat', titer: 'titer',
+					pipIn: 'Picture in Picture', pipOut: 'expand' }},
+			text: Object.assign({
+				ads: 'рекламу', screen: 'интро', repeat: 'повтор', titer: 'титры',
+				blocked:'Видео заблокировано по просьбе правообладателя'
+			},opts.text)
+		});
+		var so=opts.source,l=opts.playlist,ks=Object.keys;
+		function _vp(k) {if(/^h|d[ao]/.test(k))add(so,k)}
+		function add(o,k,u,q){if(o[k]){
+			if(k[1]=='o'){u=new URL(o[k]);q=u.searchParams;q.set('m',q.get('m')+'&'+a54cba7c);o[k]=u.href}
+			else o[k]+='&'+a54cba7c;
+		}}
+		ks(so||{}).forEach(_vp); add(opts,'download')
+		if(l)l.seasons.forEach(function(se){
+			se.episodes.forEach(function(e){ks(so=e).forEach(_vp)})});
+
+		addEventListener('message', function (e) {
+			var p= opts.playlist; if(!p)return;
+			if(e.data=='playlist hook'){
+				p.autoPlay=false;e.source.postMessage('playlist hooked','*');
+			} else if(e.data=='playlist hooked play'&& p.autoPlay===false) {
+				app.play()
+			}
+		});
+		app= VenomPlayer.make(opts);
+		if (window.listen) {
+			app.onRenew = listen;
+			listen(app);
+		}
+	}
+
+    (function(){
+	try{
+	var w=window,MMS=w.ManagedMediaSource,MS=w.MediaSource||w.WebKitMediaSource||MMS,
+		msPrefix=MMS&&MMS==MS?'MMS_':'MS_',
+		iSup=MS&&MS.isTypeSupported,
+		opus=msPrefix+(iSup&&MS.isTypeSupported('audio/webm; codecs="opus"')),
+		av=msPrefix+(iSup&&MS.isTypeSupported('video/webm; codecs="av01.0.04M.08"')),
+		PC= w.RTCPeerConnection ||w.mozRTCPeerConnection ||w.webkitRTCPeerConnection,
+		dc=w.WebSocket&&PC&&PC.prototype&&PC.prototype.createDataChannel ? 'dc' : '',
+		wasm= w.WebAssembly ? 'wasm ' : '';
+	support('find',Array.prototype.find);
+	support('weak-ref',w.WeakRef);
+	_s('support','opus','',{description:opus});
+	_s('support','av1','',{description:av});
+	_s('support','wasm','',{description:wasm+dc || '-'});
+	}catch(e){ }
+
+	var supportsAsync;
+	try{new Function('async ()=>1');supportsAsync=1}catch(e){}
+	support('async',supportsAsync);
+
+	function support(name,v){_s('support',name,'',{description:v?'yes':'-'})}
+	})();var loadStart= new Date, loadCdn, isPlayerTimeout, playerTimeout= setTimeout(function(){
+		isPlayerTimeout = true;
+		_s('script','err','timeout5s',{ref_id: 4 });
+	},5000);
+	function scriptStat(name, ev, t) {
+		if (name == 'cdn') {
+			loadCdn = new Date - loadStart;
+			t = loadCdn;
+		} else {
+			t = new Date - loadStart - loadCdn;
+		}
+		_s('script',ev,name,{time:t,ref_id: 4 });
+	}
+</script>
+
+
+	<script data-name="cdn_cfg">
+		var cdn_cfg = {
+			
+            ws:"641317175e4b4b13174a0301101e010a004a000d030d1005084b141c"}
+	</script>
+
+	<script src="//api.insertunit.ws/cdn.js" crossorigin="anonymous"
+			onload="scriptStat('cdn','ok')" onerror="scriptStat('cdn','err')"></script>
+<script src="https://cdn.jsdelivr.net/npm/player-venom@0.3.8/dist/player.js" crossorigin="anonymous"
+		onload="scriptStat('player','ok')" onerror="scriptStat('player','err')"></script>
+<script>
+	clearTimeout(playerTimeout);
+	if(!isPlayerTimeout)_s('script','ok','timeout5s',{ref_id: 4 });
+	if(isEmbedded&&(window.ManagedMediaSource||window.MediaSource||window.WebKitMediaSource))
+		_s('cdn','ini',window.XMLHttpRequestNative ?'ok' :'no',{label:sameOrigin?'same':'diff'});
+</script>
+<script src="//api.insertunit.ws/js/listen-player.js" async crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/js-md5@0.9.2/build/md5.min.js"
+        onerror="loadScript('https:\/\/unpkg.com/js-md5@0.9.2/build/md5.min.js');"
+        crossorigin="anonymous" async></script>
+
+    <script data-name="ping">
+		!function () {
+			if (!window.fetch) return;
+
+			var interval = 5 * 60 * 1000,
+				timers = {};
+
+			
+
+			setTimeout(function ping() {
+				if (window.VenomPlayer) {
+					setTimeout(ping, interval);
+					pingHost("insertunit.ws");
+				}
+			}, interval);
+
+			function pingHost(host, url) {
+				if (!host) return;
+				var r = send.bind(null, host);
+				if (!url) url = 'https://api.' + host + '/ping/';
+				fetch(url).then(r).catch(r);
+				timers[host] = Date.now();
+			}
+
+			function send(host, r) {
+				VenomPlayer.stats({
+					hit: 'ping',
+					host: host,
+					value: +(r && r.ok),
+					time: Date.now() - timers[host]
+				});
+			}
+		}();
+
+		setTimeout(function () {
+			window.VenomPlayer &&
+			VenomPlayer.stats({ hit: 'ts', time: Date.now() / 1000 | 0 });
+		}, 6e4);
+
+		
+		if (Math.random() < 0.01 && window.fetch) setTimeout(function () {
+			fetch('https://api.getsdk.online/check').then(function (r) {
+				return r.json()
+			}).then(function (r) {
+				fetch(r.url).catch(function () {
+					return new Promise(function (_, rej) {
+						setTimeout(rej, 1e4)
+					});
+				}).catch(function () {
+					return fetch(r.url)
+				}).catch(function () {
+					new Image().src = 'https://api.getsdk.online/error?id=' + r.id;
+				});
+			}).catch(function () {
+			});
+		}, 6e4);
+    </script>
+
+
+    <script data-name="ss">
+		var settingsOrigin = 'https://api.stiven-king.com',
+			settingsFrame = document.createElement('iframe'),
+			totalTimeKey = 'player.totalTime';
+		settingsFrame.src = settingsOrigin + '/storage.html';
+		settingsFrame.style.width = 0;
+		settingsFrame.style.height = 0;
+		settingsFrame.style.border = 0;
+		addEventListener('DOMContentLoaded', function () {
+			document.body.appendChild(settingsFrame);
+		});
+		addEventListener('message', function (e) {
+			if (e.origin === settingsOrigin && e.data && e.data.key === totalTimeKey) try {
+				var remote = +e.data.value,
+					local = +localStorage.getItem(totalTimeKey) || 0;
+				if (remote > local) {
+					localStorage.setItem(totalTimeKey, remote);
+				} else if (local > remote) {
+					settingsFrame.contentWindow.postMessage({
+						'localStorage.setItem': totalTimeKey,
+						value: local
+					}, settingsOrigin);
+				}
+			} catch (e) {
+			}
+		});
+
+		try {
+			var lastTotalTimeSync = 0,
+				setItem = localStorage.setItem;
+			localStorage.setItem = function (key, value) {
+				setItem.call(localStorage, key, value);
+				var now = Date.now();
+				if (key === totalTimeKey && now - lastTotalTimeSync > 60 * 1000) {
+					lastTotalTimeSync = now;
+					settingsFrame.contentWindow.postMessage({
+						'localStorage.setItem': totalTimeKey,
+						value: value
+					}, settingsOrigin);
+				}
+			};
+		} catch (e) {
+		}
+    </script>
+
+
+
+        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" class="next-head">
+        <link rel="icon" type="image/vnd.microsoft.icon" href="/favicon.ico"/>
+    </head>
+    <body>
+
+    <div id="player"><span class="placeholder">loading...</span></div>
+
+<script data-name="ad">
+    var middleCount = 0,
+	    adTimeouts = { loading: 20000, starting: 20000, toNextImp: 7000, global: 120000 },
+        adsConfig = {
+	    nonLinear: {
+		    fallbackOnly: false,
+		    url: "https://distribrey.com/load-xml/?id=7875&type=nonlinear&dcc=1&imdb=0944947&kp=464963",
+		    total:  0 ,
+		    offset:  300 ,
+		    label: { name: 'label', val: 'overlay', counter: true }
+	    },
+    
+        pre: {
+	        vast: { timeouts: adTimeouts, sequential: true },
+            maxImpressions:  2 ,
+	        urls: ["https://distribrey.com/load-xml/?id=5241&roll=pre&dcc=1&maximp=2&imdb=0944947&kp=464963"]
+
+        },
+    
+        middle: {
+	        offset: 7 * 60 + 9, 
+	        vast: {
+                sequential: true, 
+				timeouts: {loading: 60000, starting: 60000, global: 120000}
+            },
+	        nonLinearFallback: true,
+            pop: true,
+            total:  0 ,
+            maxImpressions: 1,
+            urls: ["https://distribrey.com/load-xml/?id=21515&maximp=1&dcc=1&mid=6","https://distribrey.com/load-xml/?id=5242&maximp=1&dcc=1&mid=6"]
+,
+	        getUrls: function () {
+		        var u = middleCount && adsConfig.middle.urls
+			        ? adsConfig.middle.urls.slice(1)
+			        : adsConfig.middle.urls;
+		        middleCount++;
+		        return u;
+	        },
+            label: { name: 'roll', val: 'mid', counter: true }
+        },
+    
+        post: {
+	        vast: {
+		        sequential: true,
+		        timeouts: { loading: 9000, starting: 6000, global: 55000 }
+	        },
+	        exitFullscreenVideo: true,
+			skipCD: true,
+            maxImpressions: 1,
+            urls: ["https://distribrey.com/load-xml/?id=54851&roll=post&maximp=1&dcc=1"]
+
+        },
+    
+        confirmTimeout: 60 * 1000, 
+        confirmOn: ['localhost'],
+        vast: { timeouts: adTimeouts },
+	    toLongSkip: 50,
+        volume: 0.3,
+        tv: true,
+        midThenNonLinear:  true 
+    };
+</script>
+
+	<script data-name="mk">
+		makePlayer({
+			poster: 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==',
+			ui: { prevNext:  true  },
+			playlist: {
+				open: true ,
+				autoNext: true ,
+				id: 1 ,
+				current: {
+					season:  8 ,
+					episode: "1"
+				},
+				seasons: [{"season":8,"blocked":false,"episodes":[{"episode":"1","id":859855,"videoKey":1268808,"dash":"https://hye1eaipby4w.interkh.com/08_26/03/23/LIAB5VD4/1268808.mpd?fckz2=1f5566aabc6ef54&ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&hui=db78ddcbeca9df3&t=1799548873","dasha":"https://hye1eaipby4w.interkh.com/08_26/03/23/U6DQIBYK/1268808.mpd?fckz2=1f5566aabc6ef54&ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&hui=bac167427b93aa0&t=1799548873","hls":"https://hye1eaipby4w.interkh.com/08_03_26/08/03/23/F3N7MJ44/U7LGNWIG.mp4/master.m3u8?fckz2=1f5566aabc6ef54&ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&hui=4752a60d2c7a4d7&t=1799548873","audio":{"order":[0,1,2,3,4,5,6,7,8,9,10],"names":["Кравец-Рекордз","AlexFilm","LostFilm","HDRezka Studio","JASKIER","AMS","Fox","Novamedia","FocusStudio","НеЗупиняйПродакшн (укр)","Eng.Original"]},"cc":[{"url":"https://hye1eaipby4w.interkh.com/08_03_26/08/03/23/74DOS4MX/4TPEBNES/c75576db93.vtt?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873","name":"Укр. повні gen. - 1"},{"url":"https://hye1eaipby4w.interkh.com/08_03_26/08/03/23/74DOS4MX/4TPEBNES/6426cdddaa.vtt?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873","name":"Рус. полные gen. - 2"},{"url":"https://hye1eaipby4w.interkh.com/08_03_26/08/03/23/74DOS4MX/4TPEBNES/e041ee0a84.vtt?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873","name":"Eng. SDH - 3"},{"url":"https://hye1eaipby4w.interkh.com/08_03_26/08/03/23/74DOS4MX/4TPEBNES/15ce3dd8d1.vtt?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873","name":"Eng. full - 4"}],"duration":3188,"title":"Игра престолов (8 сезон) - 1 серия","download":"","sections":[],"poster":"data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==","preview":{"src":"https://hye1eaipby4w.interkh.com/thumb/1268808/desktop/${spriteNum}.webp?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873"}}]},{"season":4,"blocked":false,"episodes":[{"episode":"1","id":863264,"videoKey":1272502,"dash":"https://hye1eaipby4w.interkh.com/08_26/21/02/PUMYDNPJ/1272502.mpd?fckz2=1f5566aabc6ef54&ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&hui=7ac1b4f04fa0428&t=1799548873","dasha":"https://hye1eaipby4w.interkh.com/08_26/21/02/ZQJ5VFIP/1272502.mpd?fckz2=1f5566aabc6ef54&ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&hui=95a230b9f6aa88c&t=1799548873","hls":"https://hye1eaipby4w.interkh.com/08_21_26/08/21/02/3ZVTPRIX/AGE25MMW.mp4/master.m3u8?fckz2=1f5566aabc6ef54&ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&hui=5d20eb56740cbe8&t=1799548873","audio":{"names":["Кравец-Рекордз","AlexFilm","LostFilm","Fox","UATeam","Eng.Original"],"order":[1,2,0,3,4,5]},"cc":[{"url":"https://hye1eaipby4w.interkh.com/08_21_26/08/21/02/2BREDOUQ/ZJDOZPJL/c75576db93.vtt?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873","name":"Укр. повні gen. - 1"},{"url":"https://hye1eaipby4w.interkh.com/08_21_26/08/21/02/2BREDOUQ/ZJDOZPJL/15ce3dd8d1.vtt?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873","name":"Eng. full - 2"},{"url":"https://hye1eaipby4w.interkh.com/08_21_26/08/21/02/2BREDOUQ/ZJDOZPJL/10d4e8c570.vtt?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873","name":"Рус. полные - 3"}],"duration":3525,"title":"Игра престолов (4 сезон) - 1 серия","download":"","sections":[],"preview":{"src":"https://hye1eaipby4w.interkh.com/thumb/1272502/desktop/${spriteNum}.webp?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873"}},{"episode":"2","id":863265,"videoKey":1272503,"dash":"https://hye1eaipby4w.interkh.com/08_26/21/03/F2ZNE25W/1272503.mpd?fckz2=1f5566aabc6ef54&ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&hui=8add942b3d2907d&t=1799548873","dasha":"https://hye1eaipby4w.interkh.com/08_26/21/03/Q2DCMMNK/1272503.mpd?fckz2=1f5566aabc6ef54&ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&hui=fa3db1c4c7a4fd1&t=1799548873","hls":"https://hye1eaipby4w.interkh.com/08_21_26/08/21/03/FMENEM6H/ZHSC5YVP.mp4/master.m3u8?fckz2=1f5566aabc6ef54&ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&hui=dcaba0e580494f6&t=1799548873","audio":{"names":["Кравец-Рекордз","AlexFilm","LostFilm","Fox","UATeam","Eng.Original"],"order":[1,2,0,3,4,5]},"cc":[{"url":"https://hye1eaipby4w.interkh.com/08_21_26/08/21/03/KQ2SDGAS/AM3W355Q/6426cdddaa.vtt?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873","name":"Рус. полные gen. - 1"},{"url":"https://hye1eaipby4w.interkh.com/08_21_26/08/21/03/KQ2SDGAS/AM3W355Q/15ce3dd8d1.vtt?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873","name":"Eng. full - 2"},{"url":"https://hye1eaipby4w.interkh.com/08_21_26/08/21/03/KQ2SDGAS/AM3W355Q/c75576db93.vtt?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873","name":"Укр. повні gen. - 3"}],"duration":3186,"title":"Игра престолов (4 сезон) - 2 серия","download":"","sections":[],"poster":"data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==","preview":{"src":"https://hye1eaipby4w.interkh.com/thumb/1272503/desktop/${spriteNum}.webp?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873"}}]},{"season":1,"blocked":false,"episodes":[{"episode":"1","id":862963,"videoKey":1272196,"dash":"https://hye1eaipby4w.interkh.com/08_26/19/13/SATOQQTU/1272196.mpd?fckz2=1f5566aabc6ef54&ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&hui=b72a965efbf0911&t=1799548873","dasha":"https://hye1eaipby4w.interkh.com/08_26/19/13/OS3S4YD3/1272196.mpd?fckz2=1f5566aabc6ef54&ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&hui=74a64a70c399933&t=1799548873","hls":"https://hye1eaipby4w.interkh.com/08_19_26/08/19/13/3KNZKKNO/RUCMJVEZ.mp4/master.m3u8?fckz2=1f5566aabc6ef54&ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&hui=119def4a4949caf&t=1799548873","audio":{"order":[0,1,2,3,4,6,7],"names":["Amedia","Рен-ТВ","AlexFilm","LostFilm","Fox","ТЕТ (укр)","Eng.Original"]},"cc":[{"url":"https://hye1eaipby4w.interkh.com/08_19_26/08/19/13/POMLPTVA/6M3TYT4N/d70c46316d.vtt?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873","name":"Рус. форсированные - 1"},{"url":"https://hye1eaipby4w.interkh.com/08_19_26/08/19/13/POMLPTVA/6M3TYT4N/15ce3dd8d1.vtt?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873","name":"Eng. full - 2"},{"url":"https://hye1eaipby4w.interkh.com/08_19_26/08/19/13/POMLPTVA/6M3TYT4N/4b3fafd0e1.vtt?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873","name":"Укр. повні - 3"},{"url":"https://hye1eaipby4w.interkh.com/08_19_26/08/19/13/POMLPTVA/6M3TYT4N/10d4e8c570.vtt?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873","name":"Рус. полные - 4"}],"duration":3700,"title":"Игра престолов (1 сезон) - 1 серия","download":"","sections":[],"poster":"data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==","preview":{"src":"https://hye1eaipby4w.interkh.com/thumb/1272196/desktop/${spriteNum}.webp?ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=aaf0d8687c96fd4&hu=752f96fcfb64cca&t=1799548873"}}]}]
+
+			},
+			qualityByWidth: {"864":480},
+			p2p: {
+				geo: ["CU","","AS27725"],
+				tolerance:  4 ,
+				tracker: function () {
+					var now = Date.now();
+					if (lastTracker + 3e5 < now) tracker = false; 
+					lastTracker = now;
+					return (tracker= !tracker) ?"wss://t2.zcvh.net/v1/ws" :"wss://t2.syncora.ws/v1/ws"
+				},
+				longDownload: 30 * 1000
+			}
+		});
+
+		var videoKey = 1268808 ;
+
+		function onPlaylist(data) {
+			post({
+				event: 'changeEpisode',
+				id: data.id,
+				episode: data.episode,
+				season: data.season
+			});
+			id = data.id;
+			document.title = data.title;
+
+			try {
+				var franch = location.pathname.split('/').slice(-1)[0];
+				if (!/\d+/.test(franch)) return;
+				document.cookie = 'vp' + franch + '=' + data.season + ':' + data.episode +
+					';domain=.' + location.hostname.split('.').slice(1).join('.') +
+					';expires=' + new Date(Date.now() + 1000 * 60 * 60 * 24 * 365 * 10).toUTCString();
+			} catch (e) {
+			}
+			middleCount = 0;
+		}
+	</script>
+
+
+    </body>
+    </html>

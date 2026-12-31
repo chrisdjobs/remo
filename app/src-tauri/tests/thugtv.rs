@@ -7,6 +7,7 @@ use remo_lib::thugtv::detail::{
     MediaType, ThugtvRef, canonical_url, parse_movie, parse_season, parse_tv, parse_url,
 };
 use remo_lib::thugtv::search::{parse_search, search_url};
+use remo_lib::thugtv::{falcon, hls, language_code, poka};
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(
@@ -310,4 +311,246 @@ fn season_optional_fields_and_errors() {
         parse_season("not json"),
         Err(JkError::SiteChanged(_))
     ));
+}
+
+// ---------------------------------------------------------------- language codes
+
+#[test]
+fn language_codes_from_names_labels_and_tags() {
+    assert_eq!(language_code("en").as_deref(), Some("en"));
+    assert_eq!(language_code("ENG").as_deref(), Some("en"));
+    assert_eq!(language_code("English").as_deref(), Some("en"));
+    assert_eq!(language_code("Eng.Original").as_deref(), Some("en"));
+    assert_eq!(language_code("Рус. Дублированный").as_deref(), Some("ru"));
+    assert_eq!(language_code("Укр. Дубльований").as_deref(), Some("uk"));
+    assert_eq!(
+        language_code("НеЗупиняйПродакшн (укр)").as_deref(),
+        Some("uk")
+    );
+    assert_eq!(language_code("Español").as_deref(), Some("es"));
+    assert_eq!(language_code("Audio en español").as_deref(), Some("es"));
+    assert_eq!(language_code("Tamil").as_deref(), Some("ta"));
+    assert_eq!(language_code("rus0").as_deref(), Some("ru"));
+    assert_eq!(language_code("  "), None);
+    assert_eq!(language_code("AlexFilm"), None);
+}
+
+// ---------------------------------------------------------------- falcon
+
+#[test]
+fn falcon_movie_embed_parses_hls_audio_and_subtitles() {
+    let media = falcon::parse_movie(&fixture("thugtv-insertunit-movie.html")).unwrap();
+    assert_eq!(
+        media.hls,
+        "https://hye1eaipby4w.interkh.com/12_21_26/12/21/18/BQBE4MSX/3R7VQF43.mp4/master.m3u8?fckz2=a70b2c8a18d801a&ha=9072e9cf02ace7d&hc=5e307e5b0928b11&hi=2b46154f7ccf5d5&ht=bb4b9b889cd92da&hu=752f96fcfb64cca&hui=47e095a19edcfb3&t=1799548871"
+    );
+    assert_eq!(
+        media.audio_names,
+        ["Рус. Дублированный", "Укр. Дубльований", "Eng.Original"]
+    );
+    let labels: Vec<&str> = media
+        .subtitles
+        .iter()
+        .map(|sub| sub.label.as_str())
+        .collect();
+    assert_eq!(
+        labels,
+        [
+            "Укр. повні",
+            "Укр. форсовані",
+            "Eng. SDH",
+            "Eng. full",
+            "Рус. полные",
+            "Рус. форсированные"
+        ]
+    );
+    let langs: Vec<&str> = media
+        .subtitles
+        .iter()
+        .map(|sub| sub.lang.as_str())
+        .collect();
+    assert_eq!(langs, ["uk", "uk", "en", "en", "ru", "ru"]);
+    assert!(
+        media
+            .subtitles
+            .iter()
+            .all(|sub| sub.url.starts_with("https://hye1eaipby4w.interkh.com/"))
+    );
+    assert!(
+        media
+            .subtitles
+            .iter()
+            .any(|sub| sub.url.contains("4b3fafd0e1.vtt"))
+    );
+}
+
+#[test]
+fn falcon_series_embed_selects_episode() {
+    let html = fixture("thugtv-insertunit-tv.html");
+
+    let first = falcon::parse_embed(&html, Some(8), Some(1)).unwrap();
+    assert!(first.hls.starts_with(
+        "https://hye1eaipby4w.interkh.com/08_03_26/08/03/23/F3N7MJ44/U7LGNWIG.mp4/master.m3u8?"
+    ));
+    assert_eq!(first.audio_names.len(), 11);
+    assert_eq!(first.audio_names[0], "Кравец-Рекордз");
+    assert_eq!(first.audio_names[9], "НеЗупиняйПродакшн (укр)");
+    assert_eq!(first.audio_names[10], "Eng.Original");
+    assert_eq!(first.subtitles.len(), 4);
+    assert_eq!(first.subtitles[0].label, "Укр. повні gen.");
+    assert_eq!(first.subtitles[2].label, "Eng. SDH");
+
+    let second = falcon::parse_episode(&html, 4, 2).unwrap();
+    assert!(second.hls.starts_with(
+        "https://hye1eaipby4w.interkh.com/08_21_26/08/21/03/FMENEM6H/ZHSC5YVP.mp4/master.m3u8?"
+    ));
+    assert_eq!(second.audio_names.len(), 6);
+    assert_eq!(second.subtitles.len(), 3);
+    assert_eq!(second.subtitles[0].label, "Рус. полные gen.");
+
+    let first_episode = falcon::parse_episode(&html, 1, 1).unwrap();
+    assert_eq!(first_episode.audio_names.len(), 7);
+    assert_eq!(first_episode.audio_names[5], "ТЕТ (укр)");
+    assert!(matches!(
+        falcon::parse_episode(&html, 9, 1),
+        Err(JkError::NotFound(_))
+    ));
+    assert!(matches!(
+        falcon::parse_episode(&html, 8, 2),
+        Err(JkError::NotFound(_))
+    ));
+}
+
+#[test]
+fn falcon_embed_errors_when_source_changed() {
+    assert!(matches!(
+        falcon::parse_movie("<html><body>nothing</body></html>"),
+        Err(JkError::SiteChanged(_))
+    ));
+    assert!(matches!(
+        falcon::parse_movie("makePlayer({ source: { audio: {} } })"),
+        Err(JkError::NotFound(_))
+    ));
+    assert!(matches!(
+        falcon::parse_episode("makePlayer({ playlist: {} })", 1, 1),
+        Err(JkError::SiteChanged(_))
+    ));
+    let blocked = r#"makePlayer({ playlist: { seasons: [{"season":1,"blocked":true,"episodes":[{"episode":"1","hls":"https://x/master.m3u8"}]}] } })"#;
+    assert!(matches!(
+        falcon::parse_episode(blocked, 1, 1),
+        Err(JkError::NotFound(_))
+    ));
+    let missing_copy = r#"makePlayer({ playlist: { seasons: [{"season":1,"episodes":[{"episode":"1","hls":""}]}] } })"#;
+    assert!(matches!(
+        falcon::parse_episode(missing_copy, 1, 1),
+        Err(JkError::NotFound(_))
+    ));
+    assert_eq!(
+        falcon::embed_url(" tt18270542 "),
+        "https://api.insertunit.ws/embed/imdb/tt18270542"
+    );
+}
+
+#[test]
+fn falcon_master_matches_audio_names_in_order() {
+    let movie = falcon::parse_movie(&fixture("thugtv-insertunit-movie.html")).unwrap();
+    let master =
+        falcon::parse_master(&fixture("thugtv-falcon-master.m3u8"), &movie.audio_names).unwrap();
+    assert_eq!(master.heights, [720, 360]);
+    assert_eq!(master.audios.len(), 3);
+    assert_eq!(master.audios[0].lang, "ru");
+    assert_eq!(master.audios[0].label, "Рус. Дублированный");
+    assert_eq!(master.audios[1].lang, "uk");
+    assert_eq!(master.audios[1].label, "Укр. Дубльований");
+    assert_eq!(master.audios[2].lang, "en");
+    assert_eq!(master.audios[2].label, "Eng.Original");
+}
+
+#[test]
+fn falcon_master_uses_playlist_names_and_rejects_invalid_input() {
+    let m3u8 = fixture("thugtv-falcon-master.m3u8");
+    let master = falcon::parse_master(&m3u8, &[]).unwrap();
+    assert_eq!(master.audios.len(), 3);
+    assert_eq!(master.audios[0].label, "rus0");
+    assert!(matches!(
+        falcon::parse_master("<html>not a playlist</html>", &[]),
+        Err(JkError::SiteChanged(_))
+    ));
+    assert!(matches!(
+        falcon::parse_master("#EXTM3U\n#EXTINF:10,\nhttps://x/seg.ts\n", &[]),
+        Err(JkError::SiteChanged(_))
+    ));
+}
+
+// ---------------------------------------------------------------- hls helpers
+
+#[test]
+fn hls_duration_sums_extinf_values() {
+    let playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:12\n#EXTINF:10.5,\nseg1.ts\n#EXTINF:9.25,title\nseg2.ts\n#EXTINF:0,\nseg3.ts\n";
+    let duration = hls::parse_duration(playlist).unwrap();
+    assert!((duration - 19.75).abs() < 1e-9);
+    assert_eq!(hls::parse_duration("#EXTINF:not-a-number,\nseg.ts"), None);
+    assert_eq!(hls::parse_duration("#EXTM3U\n#EXT-X-ENDLIST\n"), None);
+}
+
+// ---------------------------------------------------------------- poka
+
+#[test]
+fn poka_decrypts_and_filters_allowed_hosts() {
+    let tracks = poka::parse_response(&fixture("thugtv-vidrock-movie.json")).unwrap();
+    assert_eq!(tracks.len(), 4);
+    assert_eq!(tracks[0].lang, "en");
+    assert_eq!(tracks[0].label, "English");
+    assert_eq!(tracks[0].height, 720);
+    assert!(tracks[0].url.starts_with(
+        "https://img1.fcxmb.com/hls_mps/17f30b962bf3f2d873e83c3d6b6154a299ed365b/720/index_266.m3u8?"
+    ));
+    assert_eq!(tracks[1].lang, "hi");
+    assert_eq!(tracks[1].height, 720);
+    assert_eq!(tracks[2].lang, "ta");
+    assert_eq!(tracks[2].height, 720);
+    assert_eq!(tracks[3].lang, "te");
+    assert_eq!(tracks[3].label, "Telugu");
+    assert_eq!(tracks[3].height, 480);
+    assert!(
+        tracks
+            .iter()
+            .all(|track| track.url.starts_with("https://img1.fcxmb.com/"))
+    );
+}
+
+#[test]
+fn poka_decrypt_and_url_helpers() {
+    assert_eq!(
+        poka::api_url(MediaType::Movie, 940009, None, None),
+        "https://vidrock.net/api/movie/940009"
+    );
+    assert_eq!(
+        poka::api_url(MediaType::Tv, 1399, Some(1), Some(2)),
+        "https://vidrock.net/api/tv/1399/1/2"
+    );
+    assert_eq!(
+        poka::api_url(MediaType::Tv, 1399, None, None),
+        "https://vidrock.net/api/tv/1399"
+    );
+    assert_eq!(poka::decrypt_url(""), None);
+    assert_eq!(poka::decrypt_url("not-base64!"), None);
+    assert_eq!(poka::decrypt_url("AAAA"), None);
+    assert_eq!(
+        poka::infer_height("https://img1.fcxmb.com/hls/abc/720/index_266.m3u8?x=1"),
+        Some(720)
+    );
+    assert_eq!(
+        poka::infer_height("https://img1.fcxmb.com/hls/abc/480p/index.m3u8"),
+        Some(480)
+    );
+    assert_eq!(
+        poka::infer_height("https://img1.fcxmb.com/hls/abc/index.m3u8"),
+        None
+    );
+    assert!(matches!(
+        poka::parse_response("not json"),
+        Err(JkError::SiteChanged(_))
+    ));
+    assert!(poka::parse_response("{}").unwrap().is_empty());
 }
