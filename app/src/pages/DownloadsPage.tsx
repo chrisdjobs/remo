@@ -26,6 +26,7 @@ import SourceLogo from "../SourceLogo";
 import {
   api,
   formatEta,
+  formatSize,
   formatSpeed,
   isFinished,
   siteFromUrl,
@@ -85,6 +86,7 @@ function statusText(j: Job, now: number): string {
       }
       return [
         s.percent != null ? `${s.percent.toFixed(1)} %` : "Descargando",
+        formatSize(s.size),
         formatSpeed(s.speed),
         s.eta != null ? `quedan ${formatEta(s.eta)}` : "",
       ]
