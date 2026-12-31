@@ -1041,6 +1041,143 @@ fn resolve_format_selector_and_download_args() {
 }
 
 #[test]
+fn resolve_audio_language_tags() {
+    assert_eq!(resolve::audio_language_tag("en"), "eng");
+    assert_eq!(resolve::audio_language_tag("ENG"), "eng");
+    assert_eq!(resolve::audio_language_tag("es"), "spa");
+    assert_eq!(resolve::audio_language_tag("Español"), "spa");
+    assert_eq!(resolve::audio_language_tag("ru"), "rus");
+    assert_eq!(resolve::audio_language_tag("Рус. Дублированный"), "rus");
+    assert_eq!(resolve::audio_language_tag("uk"), "ukr");
+    assert_eq!(resolve::audio_language_tag("fil"), "fil");
+    assert_eq!(resolve::audio_language_tag("pt-BR"), "por");
+    assert_eq!(resolve::audio_language_tag("zh"), "zho");
+    assert_eq!(resolve::audio_language_tag("ger"), "deu");
+    assert_eq!(resolve::audio_language_tag("deu"), "deu");
+    assert_eq!(resolve::audio_language_tag("zz"), "und");
+    assert_eq!(resolve::audio_language_tag(""), "und");
+}
+
+#[test]
+fn resolve_audio_only_download_args() {
+    let audio = PlannedAudio {
+        lang: "en".into(),
+        label: "English".into(),
+        stream_url: "https://cdn.example/master.m3u8".into(),
+        format: "ba[language=en]".into(),
+    };
+    let template = Path::new("/tmp/audio-1.%(ext)s");
+    let template_text = template.to_string_lossy().into_owned();
+    let args: Vec<String> = resolve::audio_only_download_args(
+        &audio,
+        "https://embed.example/movie",
+        template,
+        "progress",
+    )
+    .into_iter()
+    .map(|arg| arg.to_string_lossy().into_owned())
+    .collect();
+    assert_eq!(
+        args.iter().take(4).map(String::as_str).collect::<Vec<_>>(),
+        ["--newline", "--no-colors", "--concurrent-fragments", "4"]
+    );
+    assert!(
+        args.windows(2)
+            .any(|w| w[0] == "--referer" && w[1] == "https://embed.example/movie")
+    );
+    assert!(
+        args.windows(2)
+            .any(|w| w[0] == "--progress-template" && w[1] == "progress")
+    );
+    assert!(
+        args.windows(2)
+            .any(|w| w[0] == "-f" && w[1] == audio.format)
+    );
+    assert!(
+        args.windows(2)
+            .any(|w| w[0] == "-o" && w[1] == template_text)
+    );
+    assert_eq!(
+        args.last().map(String::as_str),
+        Some(audio.stream_url.as_str())
+    );
+    assert!(!args.iter().any(|arg| arg == "--merge-output-format"));
+
+    let args: Vec<String> = resolve::audio_only_download_args(&audio, "  ", template, "progress")
+        .into_iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    assert!(!args.iter().any(|arg| arg == "--referer"));
+    assert!(!args.iter().any(String::is_empty));
+}
+
+#[test]
+fn resolve_merge_audio_args() {
+    let inputs = vec![
+        resolve::MuxInput {
+            path: "/tmp/primary.mp4".into(),
+            lang: "en".into(),
+            label: "English".into(),
+        },
+        resolve::MuxInput {
+            path: "/tmp/audio-1.m4a".into(),
+            lang: "es".into(),
+            label: "Español".into(),
+        },
+        resolve::MuxInput {
+            path: "/tmp/audio-2.webm".into(),
+            lang: "zz".into(),
+            label: "  ".into(),
+        },
+    ];
+    let output = Path::new("/library/Ray Gunn (2026)/Ray Gunn (2026).mp4.part");
+    let args: Vec<String> = resolve::merge_audio_args(&inputs, output)
+        .into_iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    let expected: Vec<String> = [
+        "-y",
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        "/tmp/primary.mp4",
+        "-i",
+        "/tmp/audio-1.m4a",
+        "-i",
+        "/tmp/audio-2.webm",
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0",
+        "-map",
+        "1:a:0",
+        "-map",
+        "2:a:0",
+        "-c",
+        "copy",
+        "-metadata:s:a:0",
+        "language=eng",
+        "-metadata:s:a:0",
+        "title=English",
+        "-metadata:s:a:1",
+        "language=spa",
+        "-metadata:s:a:1",
+        "title=Español",
+        "-metadata:s:a:2",
+        "language=und",
+        "-f",
+        "mp4",
+        "/library/Ray Gunn (2026)/Ray Gunn (2026).mp4.part",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    assert_eq!(args, expected);
+}
+
+#[test]
 fn resolve_subtitle_path_and_vtt_to_srt() {
     let output = Path::new("/library/Ray Gunn (2026)/Ray Gunn (2026).mp4");
     assert_eq!(

@@ -248,6 +248,243 @@ fn safe_lang(lang: &str) -> String {
     }
 }
 
+/// One audio track to mux into the final MP4.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MuxInput {
+    pub path: PathBuf,
+    pub lang: String,
+    pub label: String,
+}
+
+/// Map a language code or label to the ISO 639-2/T tag stored in MP4 audio tracks.
+pub fn audio_language_tag(lang: &str) -> String {
+    const TAGS: &[(&str, &str)] = &[
+        ("en", "eng"),
+        ("eng", "eng"),
+        ("es", "spa"),
+        ("spa", "spa"),
+        ("ru", "rus"),
+        ("rus", "rus"),
+        ("uk", "ukr"),
+        ("ukr", "ukr"),
+        ("fr", "fra"),
+        ("fra", "fra"),
+        ("fre", "fra"),
+        ("de", "deu"),
+        ("deu", "deu"),
+        ("ger", "deu"),
+        ("it", "ita"),
+        ("ita", "ita"),
+        ("pt", "por"),
+        ("por", "por"),
+        ("ja", "jpn"),
+        ("jpn", "jpn"),
+        ("ko", "kor"),
+        ("kor", "kor"),
+        ("zh", "zho"),
+        ("zho", "zho"),
+        ("chi", "zho"),
+        ("ar", "ara"),
+        ("ara", "ara"),
+        ("tr", "tur"),
+        ("tur", "tur"),
+        ("hi", "hin"),
+        ("hin", "hin"),
+        ("ta", "tam"),
+        ("tam", "tam"),
+        ("te", "tel"),
+        ("tel", "tel"),
+        ("kn", "kan"),
+        ("kan", "kan"),
+        ("ml", "mal"),
+        ("mal", "mal"),
+        ("bn", "ben"),
+        ("ben", "ben"),
+        ("mr", "mar"),
+        ("mar", "mar"),
+        ("pa", "pan"),
+        ("pan", "pan"),
+        ("gu", "guj"),
+        ("guj", "guj"),
+        ("ur", "urd"),
+        ("urd", "urd"),
+        ("nl", "nld"),
+        ("nld", "nld"),
+        ("dut", "nld"),
+        ("pl", "pol"),
+        ("pol", "pol"),
+        ("fil", "fil"),
+        ("tl", "tgl"),
+        ("tgl", "tgl"),
+        ("id", "ind"),
+        ("ind", "ind"),
+        ("ms", "msa"),
+        ("msa", "msa"),
+        ("may", "msa"),
+        ("th", "tha"),
+        ("tha", "tha"),
+        ("vi", "vie"),
+        ("vie", "vie"),
+        ("sv", "swe"),
+        ("swe", "swe"),
+        ("no", "nor"),
+        ("nor", "nor"),
+        ("da", "dan"),
+        ("dan", "dan"),
+        ("fi", "fin"),
+        ("fin", "fin"),
+        ("cs", "ces"),
+        ("ces", "ces"),
+        ("cze", "ces"),
+        ("sk", "slk"),
+        ("slk", "slk"),
+        ("hu", "hun"),
+        ("hun", "hun"),
+        ("ro", "ron"),
+        ("ron", "ron"),
+        ("rum", "ron"),
+        ("el", "ell"),
+        ("ell", "ell"),
+        ("gre", "ell"),
+        ("he", "heb"),
+        ("heb", "heb"),
+        ("fa", "fas"),
+        ("fas", "fas"),
+        ("sw", "swa"),
+        ("swa", "swa"),
+        ("ha", "hau"),
+        ("hau", "hau"),
+        ("ca", "cat"),
+        ("cat", "cat"),
+        ("eu", "eus"),
+        ("eus", "eus"),
+        ("gl", "glg"),
+        ("glg", "glg"),
+        ("sr", "srp"),
+        ("srp", "srp"),
+        ("hr", "hrv"),
+        ("hrv", "hrv"),
+        ("bs", "bos"),
+        ("bos", "bos"),
+        ("bg", "bul"),
+        ("bul", "bul"),
+        ("mk", "mkd"),
+        ("mkd", "mkd"),
+        ("sq", "sqi"),
+        ("sqi", "sqi"),
+        ("sl", "slv"),
+        ("slv", "slv"),
+        ("lt", "lit"),
+        ("lit", "lit"),
+        ("lv", "lav"),
+        ("lav", "lav"),
+        ("et", "est"),
+        ("est", "est"),
+        ("is", "isl"),
+        ("isl", "isl"),
+        ("ga", "gle"),
+        ("gle", "gle"),
+        ("cy", "cym"),
+        ("cym", "cym"),
+        ("af", "afr"),
+        ("afr", "afr"),
+        ("am", "amh"),
+        ("amh", "amh"),
+        ("ne", "nep"),
+        ("nep", "nep"),
+        ("si", "sin"),
+        ("sin", "sin"),
+        ("my", "mya"),
+        ("mya", "mya"),
+        ("km", "khm"),
+        ("khm", "khm"),
+        ("lo", "lao"),
+        ("lao", "lao"),
+        ("ka", "kat"),
+        ("kat", "kat"),
+        ("hy", "hye"),
+        ("hye", "hye"),
+        ("az", "aze"),
+        ("aze", "aze"),
+        ("kk", "kaz"),
+        ("kaz", "kaz"),
+        ("uz", "uzb"),
+        ("uzb", "uzb"),
+        ("mn", "mon"),
+        ("mon", "mon"),
+    ];
+    let normalized = super::language_code(lang).unwrap_or_else(|| lang.trim().to_lowercase());
+    TAGS.iter()
+        .find(|(alias, _)| *alias == normalized)
+        .map(|(_, tag)| (*tag).to_string())
+        .unwrap_or_else(|| "und".to_string())
+}
+
+/// yt-dlp arguments to download an extra audio track (audio only).
+pub fn audio_only_download_args(
+    audio: &PlannedAudio,
+    referer: &str,
+    template: &Path,
+    progress_template: &str,
+) -> Vec<OsString> {
+    let mut args: Vec<OsString> = ["--newline", "--no-colors", "--concurrent-fragments", "4"]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+    let referer = referer.trim();
+    if !referer.is_empty() {
+        args.push("--referer".into());
+        args.push(referer.into());
+    }
+    args.extend(
+        [
+            "--progress-template",
+            progress_template,
+            "-f",
+            audio.format.as_str(),
+            "-o",
+        ]
+        .into_iter()
+        .map(OsString::from),
+    );
+    args.push(template.as_os_str().to_owned());
+    args.push(audio.stream_url.trim().into());
+    args
+}
+
+/// ffmpeg arguments to merge the video from the primary file with every audio track.
+pub fn merge_audio_args(inputs: &[MuxInput], output: &Path) -> Vec<OsString> {
+    let mut args: Vec<OsString> = ["-y", "-nostdin", "-hide_banner", "-loglevel", "error"]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+    for input in inputs {
+        args.push("-i".into());
+        args.push(input.path.as_os_str().to_owned());
+    }
+    args.push("-map".into());
+    args.push("0:v:0".into());
+    for index in 0..inputs.len() {
+        args.push("-map".into());
+        args.push(format!("{index}:a:0").into());
+    }
+    args.push("-c".into());
+    args.push("copy".into());
+    for (index, input) in inputs.iter().enumerate() {
+        args.push(format!("-metadata:s:a:{index}").into());
+        args.push(format!("language={}", audio_language_tag(&input.lang)).into());
+        let label = input.label.trim();
+        if !label.is_empty() {
+            args.push(format!("-metadata:s:a:{index}").into());
+            args.push(format!("title={label}").into());
+        }
+    }
+    args.push("-f".into());
+    args.push("mp4".into());
+    args.push(output.as_os_str().to_owned());
+    args
+}
+
 /// Path of the selected subtitle next to the video (`…es.srt`).
 pub fn subtitle_path(output: &Path, lang: &str) -> PathBuf {
     output.with_extension(format!("{}.srt", safe_lang(lang)))

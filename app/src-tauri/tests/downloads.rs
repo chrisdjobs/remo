@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use remo_lib::download::{
     DownloadManager, EpisodeRequest, Job, PelisJob, PelisRequest, PelisWebJob, PelisWebKind,
-    PelisWebRequest, Status, ThugtvJob, ThugtvRequest, YoutubeRequest,
+    PelisWebRequest, Status, ThugtvJob, ThugtvRequest, YoutubeRequest, staged_file,
 };
 use remo_lib::jkanime::JkClient;
 use remo_lib::library::{self, Layout};
@@ -891,6 +891,29 @@ fn thugtv_request(name: &str, is_movie: bool, season: u32, episode: u32) -> Thug
         episode,
         thugtv: thugtv_job(url, Server::Falcon, Some("Español")),
     }
+}
+
+#[test]
+fn thugtv_staged_file_ignores_partials_and_metadata() {
+    let dir = std::env::temp_dir().join(format!("remo-staged-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    assert_eq!(staged_file(&dir, "primary"), None);
+    std::fs::write(dir.join("primary.part"), b"partial").unwrap();
+    std::fs::write(dir.join("primary.ytdl"), b"meta").unwrap();
+    std::fs::write(dir.join("primary.temp.mp4"), b"temp").unwrap();
+    assert_eq!(staged_file(&dir, "primary"), None);
+
+    std::fs::write(dir.join("primary.mp4"), b"video").unwrap();
+    std::fs::write(dir.join("audio-1.m4a"), b"audio").unwrap();
+    std::fs::write(dir.join("audio-2.m4a.part"), b"partial").unwrap();
+    assert_eq!(staged_file(&dir, "primary"), Some(dir.join("primary.mp4")));
+    assert_eq!(staged_file(&dir, "audio-1"), Some(dir.join("audio-1.m4a")));
+    assert_eq!(staged_file(&dir, "audio-2"), None);
+    assert_eq!(staged_file(&dir.join("missing"), "primary"), None);
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

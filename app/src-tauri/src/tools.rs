@@ -75,6 +75,10 @@ pub fn ytdlp() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from(format!("yt-dlp{EXE}")))
 }
 
+pub fn ffmpeg() -> Option<PathBuf> {
+    locate("ffmpeg").0
+}
+
 pub fn ffprobe() -> Option<PathBuf> {
     locate("ffprobe").0
 }

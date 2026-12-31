@@ -1079,6 +1079,14 @@ impl DownloadManager {
             }
         }
 
+        if let Some(plan) = &thugtv_plan
+            && !plan.extra_audios.is_empty()
+        {
+            return self
+                .attempt_thugtv_audio_tracks(app, job, plan, signal)
+                .await;
+        }
+
         let template = job.output.with_extension("%(ext)s");
         let mut cmd = tools::command(tools::ytdlp());
         if let Some(dir) = tools::managed_ffmpeg_dir() {
@@ -1120,6 +1128,32 @@ impl DownloadManager {
             .arg(&template)
             .arg(&url);
         }
+
+        let err = match self.run_ytdlp(app, job, &mut cmd, (0, 1), signal).await {
+            Ok(err) => err,
+            Err(outcome) => return outcome,
+        };
+        if tokio::fs::try_exists(&job.output).await.unwrap_or(false) {
+            // Restos de un intento anterior cortado de golpe (cierre de la app, apagón):
+            // con el MP4 ya terminado sobran y harían que el episodio pareciera incompleto
+            remove_partials(&job.output);
+            Outcome::Finished(Status::Done)
+        } else {
+            ytdlp_missing_output(job, &err)
+        }
+    }
+
+    /// Runs one yt-dlp command, scaling its progress across `(stage, total)` stages
+    /// and killing the process when the job is paused or cancelled. Returns the last
+    /// `ERROR` line reported by yt-dlp, if any.
+    async fn run_ytdlp<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        job: &Job,
+        cmd: &mut tokio::process::Command,
+        stage: (usize, usize),
+        signal: &mut watch::Receiver<Signal>,
+    ) -> std::result::Result<String, Outcome> {
         cmd.stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
@@ -1128,10 +1162,10 @@ impl DownloadManager {
             Ok(c) => c,
             Err(e) => {
                 log::error!("no se pudo ejecutar {}: {e}", tools::ytdlp().display());
-                return Outcome::Failed {
+                return Err(Outcome::Failed {
                     message: format!("no se pudo ejecutar yt-dlp ({e}). ¿Está instalado?"),
                     transient: false,
-                };
+                });
             }
         };
 
@@ -1155,12 +1189,17 @@ impl DownloadManager {
             (last, Vec::from(tail).join("\n"))
         });
 
+        let (stage_index, total) = stage;
         loop {
             tokio::select! {
                 line = lines.next_line() => match line {
                     Ok(Some(line)) => {
                         if let Some(p) = parse_progress(&line) {
-                            self.set_status(app, job.id, p);
+                            self.set_status(
+                                app,
+                                job.id,
+                                scale_progress(p, stage_index, total),
+                            );
                         }
                     }
                     _ => break,
@@ -1168,7 +1207,7 @@ impl DownloadManager {
                 _ = signal.changed() => {
                     // Pausar o cancelar: se corta yt-dlp; los fragmentos quedan para continuar
                     let _ = child.kill().await;
-                    return stop_outcome(*signal.borrow());
+                    return Err(stop_outcome(*signal.borrow()));
                 }
             }
         }
@@ -1176,34 +1215,199 @@ impl DownloadManager {
         let exit = child.wait().await;
         let ok = exit.as_ref().map(|s| s.success()).unwrap_or(false);
         let (err, tail) = errors.await.unwrap_or_default();
-        if !ok {
-            log::warn!(
-                "{}: yt-dlp terminó con {:?}. Últimas líneas:\n{tail}",
-                job.label(),
-                exit.map(|s| s.code())
-            );
+        if ok {
+            return Ok(err);
         }
-        if ok && tokio::fs::try_exists(&job.output).await.unwrap_or(false) {
-            // Restos de un intento anterior cortado de golpe (cierre de la app, apagón):
-            // con el MP4 ya terminado sobran y harían que el episodio pareciera incompleto
-            remove_partials(&job.output);
-            Outcome::Finished(Status::Done)
+        log::warn!(
+            "{}: yt-dlp terminó con {:?}. Últimas líneas:\n{tail}",
+            job.label(),
+            exit.map(|s| s.code())
+        );
+        let message = if err.is_empty() {
+            "yt-dlp terminó sin generar el archivo".to_string()
         } else {
-            let message = if err.is_empty() {
-                "yt-dlp terminó sin generar el archivo".to_string()
-            } else {
-                err
+            err
+        };
+        // Casi todos los fallos de yt-dlp son de red o de un enlace caducado: reintentar
+        // con una URL nueva tiene sentido. Lo que no, es un enlace que no sabe leer o un
+        // vídeo de YouTube privado/borrado/restringido.
+        let transient = ytdlp_transient(job, &message);
+        Err(Outcome::Failed { message, transient })
+    }
+
+    /// Downloads the primary audio/video and each extra audio-only track into a
+    /// staging folder, then muxes everything into one MP4 with ffmpeg. Finished
+    /// stages are reused on retries.
+    async fn attempt_thugtv_audio_tracks<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        job: &Job,
+        plan: &thugtv_resolve::DownloadPlan,
+        signal: &mut watch::Receiver<Signal>,
+    ) -> Outcome {
+        let data_dir = match app.path().app_data_dir() {
+            Ok(dir) => dir,
+            Err(e) => {
+                return Outcome::Failed {
+                    message: format!("no se pudo preparar la carpeta temporal: {e}"),
+                    transient: false,
+                };
+            }
+        };
+        let staging = data_dir.join("tmp").join(format!("thugtv-{}", job.id));
+        if let Err(e) = tokio::fs::create_dir_all(&staging).await {
+            return Outcome::Failed {
+                message: format!("no se pudo crear {}: {e}", staging.display()),
+                transient: false,
             };
-            // Casi todos los fallos de yt-dlp son de red o de un enlace caducado: reintentar
-            // con una URL nueva tiene sentido. Lo que no, es un enlace que no sabe leer o un
-            // vídeo de YouTube privado/borrado/restringido.
-            let transient = if job.yt_format.is_some() {
-                !youtube::is_permanent_error(&message)
-            } else {
-                !message.contains("Unsupported URL")
-            };
-            Outcome::Failed { message, transient }
         }
+        let total = 1 + plan.extra_audios.len();
+
+        if staged_file(&staging, "primary").is_none() {
+            let template = staging.join("primary.%(ext)s");
+            let mut cmd = tools::command(tools::ytdlp());
+            if let Some(dir) = tools::managed_ffmpeg_dir() {
+                cmd.arg("--ffmpeg-location").arg(dir);
+            }
+            cmd.args(thugtv_resolve::download_args(
+                plan,
+                &template,
+                PROGRESS_TEMPLATE,
+            ));
+            let err = match self.run_ytdlp(app, job, &mut cmd, (0, total), signal).await {
+                Ok(err) => err,
+                Err(outcome) => return outcome,
+            };
+            if staged_file(&staging, "primary").is_none() {
+                return ytdlp_missing_output(job, &err);
+            }
+        }
+
+        for (index, audio) in plan.extra_audios.iter().enumerate() {
+            let stem = format!("audio-{}", index + 1);
+            if staged_file(&staging, &stem).is_some() {
+                continue;
+            }
+            let template = staging.join(format!("{stem}.%(ext)s"));
+            let mut cmd = tools::command(tools::ytdlp());
+            if let Some(dir) = tools::managed_ffmpeg_dir() {
+                cmd.arg("--ffmpeg-location").arg(dir);
+            }
+            cmd.args(thugtv_resolve::audio_only_download_args(
+                audio,
+                &plan.referer,
+                &template,
+                PROGRESS_TEMPLATE,
+            ));
+            let err = match self
+                .run_ytdlp(app, job, &mut cmd, (index + 1, total), signal)
+                .await
+            {
+                Ok(err) => err,
+                Err(outcome) => return outcome,
+            };
+            if staged_file(&staging, &stem).is_none() {
+                return ytdlp_missing_output(job, &err);
+            }
+        }
+
+        let mut inputs = Vec::with_capacity(total);
+        let Some(primary) = staged_file(&staging, "primary") else {
+            return ytdlp_missing_output(job, "");
+        };
+        inputs.push(thugtv_resolve::MuxInput {
+            path: primary,
+            lang: plan.primary.lang.clone(),
+            label: plan.primary.label.clone(),
+        });
+        for (index, audio) in plan.extra_audios.iter().enumerate() {
+            let stem = format!("audio-{}", index + 1);
+            let Some(path) = staged_file(&staging, &stem) else {
+                return ytdlp_missing_output(job, "");
+            };
+            inputs.push(thugtv_resolve::MuxInput {
+                path,
+                lang: audio.lang.clone(),
+                label: audio.label.clone(),
+            });
+        }
+
+        let Some(ffmpeg) = tools::ffmpeg() else {
+            return Outcome::Failed {
+                message: "falta ffmpeg para unir las pistas de audio; instálalo desde Ajustes"
+                    .to_string(),
+                transient: false,
+            };
+        };
+        let temp = job.output.with_extension("mp4.part");
+        let _ = tokio::fs::remove_file(&temp).await;
+        let mut cmd = tools::command(ffmpeg);
+        cmd.args(thugtv_resolve::merge_audio_args(&inputs, &temp));
+        cmd.stdout(Stdio::null());
+        cmd.stderr(Stdio::piped());
+        cmd.kill_on_drop(true);
+        let output = tokio::select! {
+            r = cmd.output() => r,
+            _ = signal.changed() => {
+                let _ = tokio::fs::remove_file(&temp).await;
+                return stop_outcome(*signal.borrow());
+            }
+        };
+        let output = match output {
+            Ok(output) => output,
+            Err(e) => {
+                let _ = tokio::fs::remove_file(&temp).await;
+                return Outcome::Failed {
+                    message: format!("no se pudo ejecutar ffmpeg ({e}); instálalo desde Ajustes"),
+                    transient: false,
+                };
+            }
+        };
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let detail = stderr
+                .lines()
+                .rev()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .unwrap_or("");
+            log::warn!(
+                "{}: ffmpeg falló al unir las pistas de audio: {}",
+                job.label(),
+                stderr.trim()
+            );
+            let _ = tokio::fs::remove_file(&temp).await;
+            let message = if detail.is_empty() {
+                "ffmpeg no pudo unir las pistas de audio".to_string()
+            } else {
+                format!("ffmpeg no pudo unir las pistas de audio: {detail}")
+            };
+            return Outcome::Failed {
+                message,
+                transient: false,
+            };
+        }
+        if tokio::fs::try_exists(&job.output).await.unwrap_or(false)
+            && let Err(e) = tokio::fs::remove_file(&job.output).await
+        {
+            let _ = tokio::fs::remove_file(&temp).await;
+            return Outcome::Failed {
+                message: format!("no se pudo reemplazar {}: {e}", job.output.display()),
+                transient: false,
+            };
+        }
+        if let Err(e) = tokio::fs::rename(&temp, &job.output).await {
+            let _ = tokio::fs::remove_file(&temp).await;
+            return Outcome::Failed {
+                message: format!("no se pudo guardar {}: {e}", job.output.display()),
+                transient: false,
+            };
+        }
+        remove_partials(&job.output);
+        if let Err(e) = tokio::fs::remove_dir_all(&staging).await {
+            log::warn!("no se pudo limpiar {}: {e}", staging.display());
+        }
+        Outcome::Finished(Status::Done)
     }
 
     /// Un intento de una descarga de PelisForte en la ventana integrada (Byse y enlaces):
@@ -1333,6 +1537,68 @@ async fn resolve_thugtv(
         job.height,
     )
     .await
+}
+
+/// Finds a finished yt-dlp artifact in a staging folder by stem (`primary`,
+/// `audio-1`), ignoring partial downloads and metadata files.
+pub fn staged_file(dir: &Path, stem: &str) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file())
+        .filter(|path| {
+            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                return false;
+            };
+            path.file_stem().and_then(|stem| stem.to_str()) == Some(stem)
+                && !name.contains(".part")
+                && !name.ends_with(".ytdl")
+        })
+        .collect();
+    found.sort();
+    found.into_iter().next()
+}
+
+/// Maps a stage's 0–100 progress onto its slice of the overall download.
+fn scale_progress(status: Status, stage: usize, total: usize) -> Status {
+    let total = total.max(1);
+    match status {
+        Status::Downloading {
+            percent: Some(percent),
+            speed,
+            eta,
+        } => {
+            let stage = stage.min(total.saturating_sub(1)) as f64;
+            let overall = (stage + percent.clamp(0.0, 100.0) / 100.0) / total as f64 * 100.0;
+            Status::Downloading {
+                percent: Some(overall.clamp(0.0, 100.0)),
+                speed,
+                eta,
+            }
+        }
+        other => other,
+    }
+}
+
+fn ytdlp_transient(job: &Job, message: &str) -> bool {
+    if job.yt_format.is_some() {
+        !youtube::is_permanent_error(message)
+    } else {
+        !message.contains("Unsupported URL")
+    }
+}
+
+fn ytdlp_missing_output(job: &Job, err: &str) -> Outcome {
+    let message = if err.is_empty() {
+        "yt-dlp terminó sin generar el archivo".to_string()
+    } else {
+        err.to_string()
+    };
+    Outcome::Failed {
+        transient: ytdlp_transient(job, &message),
+        message,
+    }
 }
 
 /// Mueve lo descargado en la ventana integrada al archivo final de la película.
@@ -1560,6 +1826,41 @@ mod tests {
         assert!(out.exists(), "el vídeo no se toca");
         assert!(keep.exists(), "los restos de otro episodio no se tocan");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scaled_progress_spans_all_stages() {
+        let pct = |percent: f64, stage: usize, total: usize| match scale_progress(
+            Status::Downloading {
+                percent: Some(percent),
+                speed: Some(1.0),
+                eta: Some(2),
+            },
+            stage,
+            total,
+        ) {
+            Status::Downloading {
+                percent: Some(value),
+                ..
+            } => value,
+            other => panic!("no es progreso: {other:?}"),
+        };
+        assert_eq!(pct(0.0, 0, 2), 0.0);
+        assert_eq!(pct(50.0, 0, 2), 25.0);
+        assert_eq!(pct(100.0, 0, 2), 50.0);
+        assert_eq!(pct(50.0, 1, 2), 75.0);
+        assert_eq!(pct(100.0, 1, 2), 100.0);
+        assert_eq!(pct(100.0, 0, 1), 100.0);
+        let none = scale_progress(
+            Status::Downloading {
+                percent: None,
+                speed: None,
+                eta: None,
+            },
+            1,
+            2,
+        );
+        assert!(matches!(none, Status::Downloading { percent: None, .. }));
     }
 
     #[test]
