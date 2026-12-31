@@ -9,7 +9,9 @@ Después se añadieron **YouTube** (vídeos y listas en MP4 o solo audio, con el
 **PelisForte** (películas en español latino, castellano o subtituladas: las opciones de Vidara y Okhd
 se resuelven en cada intento y las calidades salen del máster HLS; Byse —un servicio externo, no una
 opción oficial— y los enlaces Megaup/1fichier se descargan en una ventana integrada de Remo, y Content
-se muestra como no disponible), cada una con su biblioteca.
+se muestra como no disponible) y **ThugTV** (películas y series desde la API JSON de TMDB del sitio:
+Falcon, Citadel, Prime, Poka, Knight y Velvet; el vídeo se resuelve en cada intento y el subtítulo
+elegido se guarda como `.srt`), cada una con su biblioteca.
 
 ## Objetivo
 
@@ -61,6 +63,15 @@ remo/
             │   ├── anime.rs       ficha: tipo, nº de episodios, API de episodios
             │   ├── episode.rs     cadena de fuentes de vídeo
             ├── pelisforte/    películas: búsqueda, ficha, opciones y resolución (Vidara, Okhd, Byse)
+            ├── thugtv/        películas y series: API TMDB, Falcon, proveedores directos y resolución
+            │   ├── mod.rs        API de ThugTV, códigos de idioma y subtítulos
+            │   ├── search.rs     búsqueda TMDB
+            │   ├── detail.rs     ficha de película/serie, temporadas y episodios
+            │   ├── hls.rs        máster HLS (alturas, audio) y duración
+            │   ├── falcon.rs     embed de Falcon y emparejamiento de audio/subtítulos
+            │   ├── poka.rs       descifrado AES-256-GCM y alturas desde la URL
+            │   ├── direct.rs     Citadel, Prime, Knight y Velvet
+            │   └── resolve.rs    servidores, opciones, descarga y VTT→SRT
             ├── youtube.rs     búsqueda y ficha con yt-dlp (vídeos, listas, MP4 o audio)
             ├── download.rs    cola de descargas con yt-dlp
             ├── webdl.rs       ventana integrada para Byse y enlaces de PelisForte
@@ -92,9 +103,31 @@ remo/
 4. **Ajustes**: carpeta de descargas, descargas simultáneas, reproductor (mpv externo o integrado), idioma y comprobación de actualizaciones.
 5. **Película (PelisForte)**: póster, idioma, opción (servidor) y calidad real; Vidara y Okhd van a la cola con la opción resuelta en cada intento. Byse (marcado como servicio externo, no oficial) y los enlaces de la tabla (Megaup, 1fichier…) se descargan en una ventana integrada de Remo: la página pide allí su verificación y cuenta atrás, y lo descargado se guarda en la biblioteca. La tabla de enlaces conserva el botón «Abrir» en el navegador. Esa ventana no tiene permisos de la interfaz y se cierra sin pasar por la bandeja.
 6. **YouTube**: vídeo o lista, MP4 (hasta una altura) o solo audio (MP3/M4A).
+7. **ThugTV (película o serie)**: póster, géneros, sinopsis, nota y duración; selector de servidor (Falcon por defecto) con el estado de cada uno, audio, subtítulos y calidad ofrecidos por el servidor para el episodio elegido. En series hay selector de temporada (sin especiales), lista de episodios con marcas de los ya descargados y selección para descargar toda la temporada o episodios sueltos. Cada episodio se resuelve por separado en su descarga; si un servidor falla, su mensaje se muestra sin ocultar los demás.
 
 Mensajes de error claros con el mismo criterio que el script v1.5:
 "jkanime no responde" frente a "la web cambió, actualiza la app".
+
+## ThugTV
+
+- La búsqueda y las fichas salen de la API JSON de ThugTV (`https://thugtv.cc/api/v-dsbetnwz`, con
+  `thugtv.st` como alternativa), que envuelve datos de TMDB. El secreto de la API y la clave estática
+  de Poka viven solo en `thugtv/`.
+- Falcon se lee del embed HTML y de su máster HLS (alturas de `EXT-X-STREAM-INF`, idiomas de
+  `EXT-X-MEDIA:TYPE=AUDIO`). Citadel, Prime, Knight y Velvet usan los endpoints directos de streaming;
+  Poka descifra con AES-256-GCM cada URL y solo acepta los hosts permitidos. Los estados «sin copia»,
+  «entrega no disponible» o «error del proveedor» se muestran como mensaje del servidor, no como caída
+  de red.
+- La URL de vídeo se resuelve de nuevo en cada intento de descarga (y para cada episodio), porque las
+  fichas y tickets caducan. La descarga usa `yt-dlp` (con `--referer` cuando el servidor lo necesita) y,
+  si se eligió subtítulo, lo convierte a SRT y lo guarda junto al vídeo (`<archivo>.<lang>.srt`).
+- Películas: `<biblioteca>/<Título (Año)>/<Título (Año)>.mp4`; series: formato Jellyfin
+  `<biblioteca>/<Serie>/Season NN/<Serie> - SxxEyy.mp4` o simple `<biblioteca>/<Serie>/<Serie> - NN.mp4`.
+- Riesgos conocidos: Citadel/Poka pueden devolver 403 en sus hosts y Velvet «Invalid playback ticket»;
+  Prime, Knight y Poka no están probados de extremo a extremo; Knight anuncia SAMPLE-AES en su máster;
+  no se automatizan captchas. Ante un 404 o HTML inesperado se devuelve `SiteChanged`.
+- Tests sin red en `src-tauri/tests/thugtv.rs` y `downloads.rs` con fixtures guardadas
+  (`tests/fixtures/thugtv-*.json/html/m3u8/vtt/srt`).
 
 ## Reproducción
 

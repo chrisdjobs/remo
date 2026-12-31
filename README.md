@@ -39,8 +39,9 @@ The `.sig` files that accompany each installer are signatures for automatic upda
 - **Tray icon**: if you close the window with downloads in progress, they keep going in the background.
 - **Library**: everything you have downloaded (including what was downloaded with the script), with covers, episodes, size and warnings about half-finished downloads.
 - **Optional Jellyfin layout** (`Season 01/<Anime> - S01E01.mp4`) and season detection from the title (*"Overlord II"* → series *Overlord*, season 2).
-- **Multiple sources**, each with its own library folder: jkanime, HentaiJK (+18 content, **disabled by default**), YouTube (videos and playlists in MP4 or audio only) and PelisForte (movies).
+- **Multiple sources**, each with its own library folder: jkanime, HentaiJK (+18 content, **disabled by default**), YouTube (videos and playlists in MP4 or audio only), PelisForte (movies) and ThugTV (movies and series).
 - **PelisForte movies**: choose language (Español Latino, Castellano or Subtitulado), player option and real quality (no *"Auto"*). Options on Vidara and Okhd download through the queue, resolving the option again on every attempt because their links expire. **Byse** (an external service, not an official PelisForte option) and the site's download links (Megaup, 1fichier…) download inside the app: an integrated Remo window opens the page with its verification and countdown, and saves what you download to your library. Links also keep an *Abrir* button for your browser; Content is still listed as *no disponible*. Movies are saved as `<library>/<Título (Año)>/<Título (Año)>.mp4`.
+- **ThugTV movies and series**: search TMDB titles through ThugTV, inspect movie details or a series' seasons and episodes, and choose the server (Falcon, Citadel, Prime, Poka, Knight or Velvet), audio track, subtitle and quality. Streams are resolved again on every attempt because tokens and provider tickets expire; the chosen subtitle is saved as an `.srt` file next to the video. Movies go to `<library>/<Título (Año)>/<Título (Año)>.mp4`; series use the Jellyfin layout (`<library>/<Serie>/Season NN/<Serie> - SxxEyy.mp4`) or the simple one (`<library>/<Serie>/<Serie> - NN.mp4`).
 - Light / dark theme with Fluent accent colors.
 
 ### First launch
@@ -98,7 +99,9 @@ Design and project phases: [`docs/app-tauri.md`](docs/app-tauri.md).
 
 It has not been tested on macOS or WSL.
 
-Remo (script and app) depends on the jkanime.net site: if the site changes its HTML, search or video extraction may stop working until the scraper is updated. In that case the script says so and suggests `remo -u`, and the app warns that *"the site seems to have changed"*. The app also reads YouTube (through `yt-dlp`) and PelisForte, with the same caveat: if their pages change, the app may need an update.
+Remo (script and app) depends on the jkanime.net site: if the site changes its HTML, search or video extraction may stop working until the scraper is updated. In that case the script says so and suggests `remo -u`, and the app warns that *"the site seems to have changed"*. The app also reads YouTube (through `yt-dlp`), PelisForte and ThugTV, with the same caveat: if their pages change, the app may need an update.
+
+**ThugTV** relies on a private API secret and on the structure of its embed pages and stream endpoints (plus a static decryption key for Poka), all bundled in the app: if ThugTV rotates its API secret or changes those endpoints, the app needs an update. Direct servers can also expire or reject playback tickets independently; the app shows each server's error while keeping the others available and does not attempt to solve captchas.
 
 ---
 

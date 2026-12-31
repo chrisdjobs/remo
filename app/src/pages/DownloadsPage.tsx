@@ -23,7 +23,18 @@ import {
 } from "@fluentui/react-icons";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import SourceLogo from "../SourceLogo";
-import { api, formatEta, formatSpeed, isFinished, siteFromUrl, siteName, type Job, type YtFormat } from "../api";
+import {
+  api,
+  formatEta,
+  formatSpeed,
+  isFinished,
+  siteFromUrl,
+  siteName,
+  thugtvServerName,
+  type Job,
+  type ThugtvJob,
+  type YtFormat,
+} from "../api";
 
 const useStyles = makeStyles({
   toolbar: { display: "flex", gap: tokens.spacingHorizontalS, alignItems: "center", flexWrap: "wrap" },
@@ -47,15 +58,27 @@ function ytFormatLabel(f: YtFormat): string {
   return f.kind === "video" ? `MP4${f.max_height ? ` ${f.max_height}p` : ""}` : f.codec.toUpperCase();
 }
 
+/** "Falcon · Español Latino · 1080p · sub Español", en la tarjeta de una descarga de ThugTV. */
+function thugtvLabel(t: ThugtvJob): string {
+  return [
+    thugtvServerName(t.server),
+    t.audio,
+    t.height ? `${t.height}p` : null,
+    t.subtitle ? `sub ${t.subtitle.label}` : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 function statusText(j: Job, now: number): string {
   const s = j.status;
   switch (s.state) {
     case "queued":
       return "En cola";
     case "resolving":
-      return j.pelis_web
-        ? `Preparando ${j.pelis_web.server} en una ventana integrada…`
-        : `Buscando el vídeo en ${siteName(siteFromUrl(j.anime_url))}…`;
+      if (j.pelis_web) return `Preparando ${j.pelis_web.server} en una ventana integrada…`;
+      if (j.thugtv) return `Resolviendo ${thugtvServerName(j.thugtv.server)}…`;
+      return `Buscando el vídeo en ${siteName(siteFromUrl(j.anime_url))}…`;
     case "downloading":
       if (j.pelis_web && s.percent == null) {
         return "Termina la descarga en la ventana integrada de Remo (verificación y botón de descarga)";
@@ -188,6 +211,11 @@ export default function DownloadsPage({ jobs, onChanged }: Props) {
                       {j.pelis_web && (
                         <Badge appearance="tint" size="small">
                           {`${j.pelis_web.server} · no oficial`}
+                        </Badge>
+                      )}
+                      {j.thugtv && (
+                        <Badge appearance="tint" size="small">
+                          {thugtvLabel(j.thugtv)}
                         </Badge>
                       )}
                     </>
