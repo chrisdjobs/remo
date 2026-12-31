@@ -21,6 +21,7 @@ use crate::jkanime::{JkClient, JkError, episode};
 use crate::library::{self, Layout};
 use crate::pelisforte::resolve;
 use crate::thugtv::detail;
+use crate::thugtv::hls;
 use crate::thugtv::resolve as thugtv_resolve;
 use crate::tools;
 use crate::webdl;
@@ -1069,6 +1070,47 @@ impl DownloadManager {
                             transient: matches!(e, JkError::Unavailable(_)),
                         };
                     }
+                };
+                // Algunos proveedores (Velvet) anuncian el subtítulo como una lista
+                // HLS cuyo único segmento es el WebVTT; se resuelve aquí, al descargar.
+                let text = match hls::parse_segments(&text, &sub.url) {
+                    Some(segments) if segments.is_empty() => {
+                        return Outcome::Failed {
+                            message: format!(
+                                "no se pudo descargar el subtítulo ({}): la lista HLS no trae segmentos",
+                                sub.label
+                            ),
+                            transient: false,
+                        };
+                    }
+                    Some(segments) => {
+                        let mut parts = Vec::with_capacity(segments.len());
+                        for segment in &segments {
+                            let part = tokio::select! {
+                                r = self.client.get_text(segment, referer) => r,
+                                _ = signal.changed() => return stop_outcome(*signal.borrow()),
+                            };
+                            match part {
+                                Ok(part) => parts.push(part),
+                                Err(e) => {
+                                    log::warn!(
+                                        "{}: no se pudo descargar el subtítulo {}: {e}",
+                                        job.label(),
+                                        sub.label
+                                    );
+                                    return Outcome::Failed {
+                                        message: format!(
+                                            "no se pudo descargar el subtítulo ({}): {e}",
+                                            sub.label
+                                        ),
+                                        transient: matches!(e, JkError::Unavailable(_)),
+                                    };
+                                }
+                            }
+                        }
+                        parts.join("\n\n")
+                    }
+                    None => text,
                 };
                 if let Err(e) = tokio::fs::write(&sub_path, thugtv_resolve::to_srt(&text)).await {
                     return Outcome::Failed {

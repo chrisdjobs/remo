@@ -125,6 +125,10 @@ Mensajes de error claros con el mismo criterio que el script v1.5:
   con `URI`), así que sus audios no se pueden elegir con el selector combinado de `yt-dlp` sobre el
   máster. Para Velvet se descarga el vídeo solo del máster (`bv*[height<=H]/bv*`) y cada audio desde
   su propia lista de reproducción (`ba/b`), y después se unen con `ffmpeg`.
+- Los subtítulos de Velvet salen de las rendiciones `EXT-X-MEDIA:TYPE=SUBTITLES` del mismo máster
+  (etiqueta e idioma del `NAME`/`LANGUAGE`). Cada una es una lista HLS que apunta a un segmento
+  WebVTT; solo se descargan los subtítulos elegidos: al bajar cada uno se resuelve la lista, se
+  concatena el VTT y se convierte a SRT, igual que los subtítulos directos de otros proveedores.
 - La URL de vídeo se resuelve de nuevo en cada intento de descarga (y para cada episodio), porque las
   fichas y tickets caducan. La descarga usa `yt-dlp` (con `--referer` cuando el servidor lo necesita).
 - Si se eligen varios audios, el primero (en el orden del servidor) se descarga con el vídeo y los
@@ -150,10 +154,9 @@ Mensajes de error claros con el mismo criterio que el script v1.5:
   captchas. Ante un 404 o HTML inesperado se devuelve `SiteChanged`. En Falcon, dos pistas con el
   mismo código de idioma no se distinguen con `ba[language=xx]` (podría bajarse la misma dos veces);
   en proveedores directos sin rendición solo-audio, `ba/b` puede bajar también vídeo para un audio
-  extra (la unión usa solo su pista de audio); las rendiciones de subtítulos HLS de Velvet no se
-  convierten todavía a SRT; la unión con `-c copy` exige códecs compatibles con MP4 (normalmente AAC)
-  y falla de forma permanente si no lo son. Tras un cierre brusco pueden quedar carpetas huérfanas en
-  `tmp/` (inofensivas).
+  extra (la unión usa solo su pista de audio); la unión con `-c copy` exige códecs compatibles con
+  MP4 (normalmente AAC) y falla de forma permanente si no lo son. Tras un cierre brusco pueden quedar
+  carpetas huérfanas en `tmp/` (inofensivas).
 - Tests sin red en `src-tauri/tests/thugtv.rs` y `downloads.rs` con fixtures guardadas
   (`tests/fixtures/thugtv-*.json/html/m3u8/vtt/srt`), más pruebas puras de `audio_language_tag`,
   `audio_only_download_args`, `video_only_download_args`, `merge_audio_args`,

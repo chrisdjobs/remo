@@ -423,51 +423,37 @@ pub fn parse_direct_http(status: u16, body: &str) -> Result<DirectMedia> {
     )))
 }
 
-fn resolve_hls_uri(base: &str, uri: &str) -> Option<String> {
-    let uri = uri.trim();
-    if uri.is_empty() {
-        return None;
-    }
-    if let Ok(url) = url::Url::parse(uri) {
-        return Some(url.to_string());
-    }
-    url::Url::parse(base)
-        .ok()?
-        .join(uri)
-        .ok()
-        .map(|url| url.to_string())
-}
-
-fn apply_master_impl(media: &mut DirectMedia, m3u8: &str, separate_audios: bool) -> Result<()> {
-    let master = hls::parse_master(m3u8)
+fn apply_master_impl(media: &mut DirectMedia, m3u8: &str, velvet: bool) -> Result<()> {
+    let hls::MasterPlaylist {
+        heights,
+        audios,
+        subtitles,
+    } = hls::parse_master(m3u8)
         .ok_or_else(|| JkError::SiteChanged("el máster HLS no es válido".into()))?;
-    let heights = master.heights;
     if !heights.is_empty() {
         media.heights = heights.clone();
         for audio in &mut media.audios {
             audio.heights = heights.clone();
         }
     }
-    if !master.audios.is_empty() {
+    if !audios.is_empty() {
         let heights = media.heights.clone();
         let base = media.url.clone();
-        let urls: Vec<String> = master
-            .audios
+        let urls: Vec<String> = audios
             .iter()
             .map(|audio| {
-                if separate_audios {
+                if velvet {
                     audio
                         .uri
                         .as_deref()
-                        .and_then(|uri| resolve_hls_uri(&base, uri))
+                        .and_then(|uri| hls::resolve_uri(&base, uri))
                         .unwrap_or_else(|| base.clone())
                 } else {
                     base.clone()
                 }
             })
             .collect();
-        media.audios = master
-            .audios
+        media.audios = audios
             .into_iter()
             .zip(urls)
             .map(|(audio, url)| {
@@ -495,9 +481,38 @@ fn apply_master_impl(media: &mut DirectMedia, m3u8: &str, separate_audios: bool)
                 }
             })
             .collect();
-        media.video_url = separate_audios.then_some(base);
+        media.video_url = velvet.then_some(base);
     } else {
         media.video_url = None;
+    }
+    if velvet && !subtitles.is_empty() {
+        let base = media.url.clone();
+        media.subtitles = subtitles
+            .into_iter()
+            .filter_map(|subtitle| {
+                let url = subtitle
+                    .uri
+                    .as_deref()
+                    .and_then(|uri| hls::resolve_uri(&base, uri))?;
+                let raw_lang = subtitle.lang.trim();
+                let name = subtitle.name.trim();
+                let label = if name.is_empty() {
+                    if raw_lang.is_empty() {
+                        "Subtítulos".to_string()
+                    } else {
+                        raw_lang.to_ascii_uppercase()
+                    }
+                } else {
+                    name.to_string()
+                };
+                let lang = if raw_lang.is_empty() {
+                    language_code(&label).unwrap_or_else(|| "und".to_string())
+                } else {
+                    raw_lang.to_string()
+                };
+                Some(SubtitleTrack { lang, label, url })
+            })
+            .collect();
     }
     Ok(())
 }
@@ -509,7 +524,8 @@ pub fn apply_master(media: &mut DirectMedia, m3u8: &str) -> Result<()> {
 }
 
 /// Like [`apply_master`], but Velvet audio renditions keep their own playlist
-/// URLs and the master becomes the video-only [`DirectMedia::video_url`].
+/// URLs, the master becomes the video-only [`DirectMedia::video_url`], and its
+/// subtitle renditions become the available subtitle tracks.
 pub fn apply_velvet_master(media: &mut DirectMedia, m3u8: &str) -> Result<()> {
     apply_master_impl(media, m3u8, true)
 }

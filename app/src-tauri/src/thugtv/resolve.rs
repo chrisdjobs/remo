@@ -1280,7 +1280,11 @@ mod tests {
                     "https://cdn.example/audio_spanish.m3u8".into(),
                 ),
             ],
-            subtitles: Vec::new(),
+            subtitles: vec![SubtitleTrack {
+                lang: "es".into(),
+                label: "Spanish".into(),
+                url: "https://cdn.example/subtitles_es.m3u8".into(),
+            }],
             referer: String::new(),
             video_url: Some("https://cdn.example/master.m3u8".into()),
         };
@@ -1288,7 +1292,10 @@ mod tests {
             Server::Velvet,
             fetched,
             &["English".into(), "Spanish".into()],
-            &[],
+            &[SubtitleOption {
+                lang: "es".into(),
+                label: "Spanish".into(),
+            }],
             720,
         )
         .unwrap();
@@ -1315,6 +1322,14 @@ mod tests {
                 label: "Spanish".into(),
                 stream_url: "https://cdn.example/audio_spanish.m3u8".into(),
                 format: "ba/b".into(),
+            }]
+        );
+        assert_eq!(
+            plan.subtitles,
+            vec![SubtitleTrack {
+                lang: "es".into(),
+                label: "Spanish".into(),
+                url: "https://cdn.example/subtitles_es.m3u8".into(),
             }]
         );
     }

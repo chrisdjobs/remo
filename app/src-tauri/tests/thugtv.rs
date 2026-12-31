@@ -935,6 +935,25 @@ fn velvet_master_keeps_audio_rendition_urls() {
     assert_eq!(filipino.lang, "fil");
     assert!(filipino.url.ends_with("/audio_filipino.m3u8"));
 
+    assert_eq!(movie.subtitles.len(), 40);
+    assert_eq!(movie.subtitles[0].lang, "ar");
+    assert_eq!(movie.subtitles[0].label, "Arabic");
+    assert!(movie.subtitles[0].url.ends_with("/subtitles_ar.m3u8"));
+    let movie_spanish = movie
+        .subtitles
+        .iter()
+        .find(|subtitle| subtitle.label == "Spanish")
+        .unwrap();
+    assert_eq!(movie_spanish.lang, "es");
+    assert!(movie_spanish.url.ends_with("/subtitles_es.m3u8"));
+    let latin = movie
+        .subtitles
+        .iter()
+        .find(|subtitle| subtitle.label == "Spanish (Latin America)")
+        .unwrap();
+    assert_eq!(latin.lang, "es");
+    assert!(latin.url.ends_with("/subtitles_es_la.m3u8"));
+
     let mut tv = direct::parse_direct(&fixture("thugtv-velvet-source-tv.json")).unwrap();
     let tv_master = tv.url.clone();
     direct::apply_velvet_master(&mut tv, &fixture("thugtv-velvet-master-tv.m3u8")).unwrap();
@@ -958,6 +977,49 @@ fn velvet_master_keeps_audio_rendition_urls() {
         tv.audios
             .iter()
             .all(|audio| audio.url.ends_with(".m3u8") && audio.url != tv_master)
+    );
+    assert_eq!(tv.subtitles.len(), 14);
+    let tv_spanish = tv
+        .subtitles
+        .iter()
+        .find(|subtitle| subtitle.label == "Spanish")
+        .unwrap();
+    assert_eq!(tv_spanish.lang, "es");
+    assert!(tv_spanish.url.ends_with("/S01E01/subtitles_es.m3u8"));
+    let tv_indonesian = tv
+        .subtitles
+        .iter()
+        .find(|subtitle| subtitle.label == "Indonesian")
+        .unwrap();
+    assert_eq!(tv_indonesian.lang, "id");
+}
+
+#[test]
+fn velvet_subtitle_playlist_resolves_to_vtt_segment() {
+    let playlist = fixture("thugtv-velvet-subtitle-es.m3u8");
+    let playlist_url = "https://knight.thugtvrelay.icu/vc/767-nSBzEgF9_t0_0AksuJm/moviebox/movies/tmdb-940009-Ray_Gunn-2026/subtitles_es.m3u8";
+    let segments = hls::parse_segments(&playlist, playlist_url).unwrap();
+    assert_eq!(
+        segments,
+        [
+            "https://knight.thugtvrelay.icu/vc/NLCr6kpetlvRoNVUtxCzNd/moviebox/movies/tmdb-940009-Ray_Gunn-2026/subtitles_es/sub.vtt"
+        ]
+    );
+
+    let relative = hls::parse_segments(
+        "#EXTM3U\n#EXTINF:10,\nsub.vtt\n#EXT-X-ENDLIST\n",
+        playlist_url,
+    )
+    .unwrap();
+    assert_eq!(
+        relative,
+        [
+            "https://knight.thugtvrelay.icu/vc/767-nSBzEgF9_t0_0AksuJm/moviebox/movies/tmdb-940009-Ray_Gunn-2026/sub.vtt"
+        ]
+    );
+    assert_eq!(
+        hls::parse_segments("WEBVTT\n\n00:00.000 --> 00:01.000\nHola\n", playlist_url),
+        None
     );
 }
 

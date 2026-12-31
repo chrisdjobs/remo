@@ -1,0 +1,8 @@
+#EXTM3U
+#EXT-X-VERSION:3
+#EXT-X-TARGETDURATION:7328
+#EXT-X-MEDIA-SEQUENCE:0
+#EXT-X-PLAYLIST-TYPE:VOD
+#EXTINF:7327.042,
+https://knight.thugtvrelay.icu/vc/NLCr6kpetlvRoNVUtxCzNd/moviebox/movies/tmdb-940009-Ray_Gunn-2026/subtitles_es/sub.vtt
+#EXT-X-ENDLIST

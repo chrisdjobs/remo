@@ -11,12 +11,22 @@ pub struct HlsAudio {
     pub uri: Option<String>,
 }
 
-/// Heights and audio tracks advertised by a master playlist.
+/// One subtitle rendition from a master playlist's primary subtitle group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HlsSubtitle {
+    pub lang: String,
+    pub name: String,
+    /// Rendition playlist URI advertised by `EXT-X-MEDIA` (may be relative).
+    pub uri: Option<String>,
+}
+
+/// Heights, audio and subtitle tracks advertised by a master playlist.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MasterPlaylist {
     /// Distinct heights, highest first.
     pub heights: Vec<u32>,
     pub audios: Vec<HlsAudio>,
+    pub subtitles: Vec<HlsSubtitle>,
 }
 
 pub(crate) fn parse_attributes(input: &str) -> Vec<(String, String)> {
@@ -82,7 +92,9 @@ pub fn parse_master(m3u8: &str) -> Option<MasterPlaylist> {
 
     let mut heights = Vec::new();
     let mut audios: Vec<HlsAudio> = Vec::new();
+    let mut subtitles: Vec<HlsSubtitle> = Vec::new();
     let mut primary_group: Option<String> = None;
+    let mut subtitle_group: Option<String> = None;
 
     for line in m3u8.lines().map(str::trim) {
         if let Some(rest) = line.strip_prefix("#EXT-X-STREAM-INF:") {
@@ -98,16 +110,22 @@ pub fn parse_master(m3u8: &str) -> Option<MasterPlaylist> {
             }
         } else if let Some(rest) = line.strip_prefix("#EXT-X-MEDIA:") {
             let attributes = parse_attributes(rest);
-            if !attr_value(&attributes, "TYPE")
-                .is_some_and(|kind| kind.eq_ignore_ascii_case("AUDIO"))
-            {
+            let kind = attr_value(&attributes, "TYPE").unwrap_or("");
+            let is_audio = kind.eq_ignore_ascii_case("AUDIO");
+            let is_subtitles = kind.eq_ignore_ascii_case("SUBTITLES");
+            if !is_audio && !is_subtitles {
                 continue;
             }
             let group = attr_value(&attributes, "GROUP-ID").unwrap_or("");
-            if primary_group.is_none() {
-                primary_group = Some(group.to_string());
+            let primary = if is_audio {
+                &mut primary_group
+            } else {
+                &mut subtitle_group
+            };
+            if primary.is_none() {
+                *primary = Some(group.to_string());
             }
-            if primary_group.as_deref() != Some(group) {
+            if primary.as_deref() != Some(group) {
                 continue;
             }
             let raw_lang = attr_value(&attributes, "LANGUAGE").unwrap_or("");
@@ -122,14 +140,54 @@ pub fn parse_master(m3u8: &str) -> Option<MasterPlaylist> {
                 .map(str::trim)
                 .filter(|uri| !uri.is_empty())
                 .map(str::to_string);
-            audios.push(HlsAudio { lang, name, uri });
+            if is_audio {
+                audios.push(HlsAudio { lang, name, uri });
+            } else {
+                subtitles.push(HlsSubtitle { lang, name, uri });
+            }
         }
     }
 
     heights.sort_unstable();
     heights.dedup();
     heights.reverse();
-    Some(MasterPlaylist { heights, audios })
+    Some(MasterPlaylist {
+        heights,
+        audios,
+        subtitles,
+    })
+}
+
+/// Resolve a possibly relative HLS URI against a base URL.
+pub fn resolve_uri(base: &str, uri: &str) -> Option<String> {
+    let uri = uri.trim();
+    if uri.is_empty() {
+        return None;
+    }
+    if let Ok(url) = url::Url::parse(uri) {
+        return Some(url.to_string());
+    }
+    url::Url::parse(base)
+        .ok()?
+        .join(uri)
+        .ok()
+        .map(|url| url.to_string())
+}
+
+/// Resolve the segment URIs of an HLS media playlist, such as a WebVTT subtitle
+/// playlist. Returns `None` when the text is not an `#EXTM3U` playlist.
+pub fn parse_segments(m3u8: &str, base: &str) -> Option<Vec<String>> {
+    let first = m3u8.lines().map(str::trim).find(|line| !line.is_empty())?;
+    if !first.starts_with("#EXTM3U") {
+        return None;
+    }
+    let segments = m3u8
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .filter_map(|uri| resolve_uri(base, uri))
+        .collect();
+    Some(segments)
 }
 
 /// Sum the durations announced by `#EXTINF` lines in a media playlist.
