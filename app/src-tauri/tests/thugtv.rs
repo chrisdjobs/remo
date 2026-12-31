@@ -618,6 +618,44 @@ fn direct_request_paths() {
         ),
         "/stream/direct/moviebox/movie/27205"
     );
+    assert_eq!(
+        direct::velvet_source_path(MediaType::Movie, 940009, None, None),
+        "movie/940009"
+    );
+    assert_eq!(
+        direct::velvet_source_path(MediaType::Tv, 1399, Some(1), Some(2)),
+        "tv/1399/1/2"
+    );
+    assert_eq!(
+        direct::velvet_source_urls(MediaType::Movie, 940009, None, None),
+        [
+            "https://knight.thugtvrelay.icu/vc/src/movie/940009",
+            "https://media2.thugtv.st/api/stream/source/movie/940009",
+            "https://media.thugtv.cc/api/stream/source/movie/940009",
+        ]
+    );
+}
+
+#[test]
+fn velvet_source_response_parses_ready_and_missing() {
+    let movie = direct::parse_direct(&fixture("thugtv-velvet-source-movie.json")).unwrap();
+    assert_eq!(
+        movie.url,
+        "https://knight.thugtvrelay.icu/vc/zslvEbYrrXJb6Q3m5pwiV5/moviebox/movies/tmdb-940009-Ray_Gunn-2026/index.m3u8"
+    );
+    assert_eq!(movie.video_url, None);
+    assert_eq!(movie.quality, None);
+    assert!(movie.heights.is_empty());
+
+    let tv = direct::parse_direct(&fixture("thugtv-velvet-source-tv.json")).unwrap();
+    assert!(
+        tv.url
+            .ends_with("/moviebox/tvshows/tmdb-1399-tv/S01E01/index.m3u8")
+    );
+    assert!(matches!(
+        direct::parse_direct(r#"{"status":"unavailable","error":"Not in Velvet catalogue"}"#),
+        Err(JkError::NotFound(message)) if message == "Not in Velvet catalogue"
+    ));
 }
 
 #[test]
@@ -866,6 +904,63 @@ fn direct_masters_enrich_heights_and_languages() {
     ));
 }
 
+#[test]
+fn velvet_master_keeps_audio_rendition_urls() {
+    let mut movie = direct::parse_direct(&fixture("thugtv-velvet-source-movie.json")).unwrap();
+    let movie_master = movie.url.clone();
+    direct::apply_velvet_master(&mut movie, &fixture("thugtv-velvet-master-movie.m3u8")).unwrap();
+    assert_eq!(movie.heights, [1080]);
+    assert_eq!(movie.video_url.as_deref(), Some(movie_master.as_str()));
+    assert_eq!(movie.audios.len(), 19);
+    assert_eq!(movie.audios[0].lang, "en");
+    assert_eq!(movie.audios[0].label, "English");
+    assert!(
+        movie.audios[0]
+            .url
+            .ends_with("/moviebox/movies/tmdb-940009-Ray_Gunn-2026/audio_english.m3u8")
+    );
+    assert_eq!(movie.audios[0].heights, [1080]);
+    let spanish = movie
+        .audios
+        .iter()
+        .find(|audio| audio.label == "Spanish")
+        .unwrap();
+    assert_eq!(spanish.lang, "es");
+    assert!(spanish.url.ends_with("/audio_spanish.m3u8"));
+    let filipino = movie
+        .audios
+        .iter()
+        .find(|audio| audio.label == "Filipino (Tagalog)")
+        .unwrap();
+    assert_eq!(filipino.lang, "fil");
+    assert!(filipino.url.ends_with("/audio_filipino.m3u8"));
+
+    let mut tv = direct::parse_direct(&fixture("thugtv-velvet-source-tv.json")).unwrap();
+    let tv_master = tv.url.clone();
+    direct::apply_velvet_master(&mut tv, &fixture("thugtv-velvet-master-tv.m3u8")).unwrap();
+    assert_eq!(tv.heights, [1080, 720, 480]);
+    assert_eq!(tv.video_url.as_deref(), Some(tv_master.as_str()));
+    assert_eq!(
+        tv.audios
+            .iter()
+            .map(|audio| (audio.lang.as_str(), audio.label.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("es", "Spanish"),
+            ("ru", "Russian"),
+            ("en", "English"),
+            ("hi", "Hindi"),
+            ("es", "Spanish Latin"),
+            ("pt", "Portuguese Brazil"),
+        ]
+    );
+    assert!(
+        tv.audios
+            .iter()
+            .all(|audio| audio.url.ends_with(".m3u8") && audio.url != tv_master)
+    );
+}
+
 // ------------------------------------------------------------------ resolve
 
 fn sample_info(media_type: MediaType, imdb_id: Option<&str>) -> ThugtvInfo {
@@ -971,6 +1066,7 @@ fn resolve_format_selector_and_download_args() {
     ] {
         assert_eq!(resolve::audio_format_selector(server, Some("en")), "ba/b");
     }
+    assert_eq!(resolve::video_format_selector(720), "bv*[height<=720]/bv*");
 
     let primary = PlannedAudio {
         lang: "es".into(),
@@ -999,6 +1095,7 @@ fn resolve_format_selector_and_download_args() {
                 url: "https://cdn.example/en.vtt".into(),
             },
         ],
+        video: None,
     };
     let template = Path::new("/tmp/Ray Gunn (2026).%(ext)s");
     let template_text = template.to_string_lossy().into_owned();
@@ -1167,6 +1264,100 @@ fn resolve_merge_audio_args() {
         "title=Español",
         "-metadata:s:a:2",
         "language=und",
+        "-f",
+        "mp4",
+        "/library/Ray Gunn (2026)/Ray Gunn (2026).mp4.part",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    assert_eq!(args, expected);
+}
+
+#[test]
+fn resolve_video_only_args_and_merge_with_separate_audios() {
+    let video = resolve::PlannedVideo {
+        stream_url: "https://cdn.example/master.m3u8".into(),
+        format: "bv*[height<=1080]/bv*".into(),
+    };
+    let template = Path::new("/tmp/video.%(ext)s");
+    let template_text = template.to_string_lossy().into_owned();
+    let args: Vec<String> = resolve::video_only_download_args(
+        &video,
+        "https://thugtv.cc/movie/940009",
+        template,
+        "progress",
+    )
+    .into_iter()
+    .map(|arg| arg.to_string_lossy().into_owned())
+    .collect();
+    assert_eq!(
+        args.iter().take(4).map(String::as_str).collect::<Vec<_>>(),
+        ["--newline", "--no-colors", "--concurrent-fragments", "4"]
+    );
+    assert!(
+        args.windows(2)
+            .any(|w| w[0] == "--referer" && w[1] == "https://thugtv.cc/movie/940009")
+    );
+    assert!(
+        args.windows(2)
+            .any(|w| w[0] == "-f" && w[1] == "bv*[height<=1080]/bv*")
+    );
+    assert!(
+        args.windows(2)
+            .any(|w| w[0] == "-o" && w[1] == template_text)
+    );
+    assert_eq!(
+        args.last().map(String::as_str),
+        Some(video.stream_url.as_str())
+    );
+
+    let audios = vec![
+        resolve::MuxInput {
+            path: "/tmp/audio-1.mp4".into(),
+            lang: "en".into(),
+            label: "English".into(),
+        },
+        resolve::MuxInput {
+            path: "/tmp/audio-2.mp4".into(),
+            lang: "es".into(),
+            label: "Español".into(),
+        },
+    ];
+    let output = Path::new("/library/Ray Gunn (2026)/Ray Gunn (2026).mp4.part");
+    let args: Vec<String> =
+        resolve::merge_video_audio_args(Path::new("/tmp/video.mp4"), &audios, output)
+            .into_iter()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+    let expected: Vec<String> = [
+        "-y",
+        "-nostdin",
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-i",
+        "/tmp/video.mp4",
+        "-i",
+        "/tmp/audio-1.mp4",
+        "-i",
+        "/tmp/audio-2.mp4",
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
+        "-map",
+        "2:a:0",
+        "-c",
+        "copy",
+        "-metadata:s:a:0",
+        "language=eng",
+        "-metadata:s:a:0",
+        "title=English",
+        "-metadata:s:a:1",
+        "language=spa",
+        "-metadata:s:a:1",
+        "title=Español",
         "-f",
         "mp4",
         "/library/Ray Gunn (2026)/Ray Gunn (2026).mp4.part",

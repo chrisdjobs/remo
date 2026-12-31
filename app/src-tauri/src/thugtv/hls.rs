@@ -7,6 +7,8 @@ use super::language_code;
 pub struct HlsAudio {
     pub lang: String,
     pub name: String,
+    /// Rendition playlist URI advertised by `EXT-X-MEDIA` (may be relative).
+    pub uri: Option<String>,
 }
 
 /// Heights and audio tracks advertised by a master playlist.
@@ -116,7 +118,11 @@ pub fn parse_master(m3u8: &str) -> Option<MasterPlaylist> {
             let lang = language_code(raw_lang)
                 .or_else(|| language_code(&name))
                 .unwrap_or_else(|| raw_lang.trim().to_ascii_lowercase());
-            audios.push(HlsAudio { lang, name });
+            let uri = attr_value(&attributes, "URI")
+                .map(str::trim)
+                .filter(|uri| !uri.is_empty())
+                .map(str::to_string);
+            audios.push(HlsAudio { lang, name, uri });
         }
     }
 

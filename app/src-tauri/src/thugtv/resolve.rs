@@ -112,6 +112,14 @@ pub struct PlannedAudio {
     pub format: String,
 }
 
+/// Video-only stream ready to download when audio lives in separate playlists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedVideo {
+    pub stream_url: String,
+    /// yt-dlp `-f` format selector for a video-only stream.
+    pub format: String,
+}
+
 /// Everything needed to download the chosen copy.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DownloadPlan {
@@ -123,6 +131,9 @@ pub struct DownloadPlan {
     pub extra_audios: Vec<PlannedAudio>,
     /// Subtitle tracks to fetch before the video.
     pub subtitles: Vec<SubtitleTrack>,
+    /// When set, `primary` and `extra_audios` are audio-only rendition playlists
+    /// downloaded separately and merged with this video-only stream.
+    pub video: Option<PlannedVideo>,
 }
 
 struct FetchedAudio {
@@ -178,6 +189,8 @@ struct Fetched {
     audios: Vec<FetchedAudio>,
     subtitles: Vec<SubtitleTrack>,
     referer: String,
+    /// Video-only master URL when audio tracks live in separate playlists.
+    video_url: Option<String>,
 }
 
 /// yt-dlp format selector for a server, height and (for Falcon) audio language.
@@ -201,6 +214,11 @@ pub fn audio_format_selector(server: Server, audio_lang: Option<&str>) -> String
         },
         _ => "ba/b".to_string(),
     }
+}
+
+/// yt-dlp format selector for a video-only stream with a maximum height.
+pub fn video_format_selector(height: u32) -> String {
+    format!("bv*[height<={height}]/bv*")
 }
 
 /// yt-dlp arguments to download a resolved ThugTV stream.
@@ -420,9 +438,9 @@ pub fn audio_language_tag(lang: &str) -> String {
         .unwrap_or_else(|| "und".to_string())
 }
 
-/// yt-dlp arguments to download an extra audio track (audio only).
-pub fn audio_only_download_args(
-    audio: &PlannedAudio,
+fn single_stream_download_args(
+    format: &str,
+    stream_url: &str,
     referer: &str,
     template: &Path,
     progress_template: &str,
@@ -437,19 +455,55 @@ pub fn audio_only_download_args(
         args.push(referer.into());
     }
     args.extend(
-        [
-            "--progress-template",
-            progress_template,
-            "-f",
-            audio.format.as_str(),
-            "-o",
-        ]
-        .into_iter()
-        .map(OsString::from),
+        ["--progress-template", progress_template, "-f", format, "-o"]
+            .into_iter()
+            .map(OsString::from),
     );
     args.push(template.as_os_str().to_owned());
-    args.push(audio.stream_url.trim().into());
+    args.push(stream_url.trim().into());
     args
+}
+
+/// yt-dlp arguments to download an extra audio track (audio only).
+pub fn audio_only_download_args(
+    audio: &PlannedAudio,
+    referer: &str,
+    template: &Path,
+    progress_template: &str,
+) -> Vec<OsString> {
+    single_stream_download_args(
+        &audio.format,
+        &audio.stream_url,
+        referer,
+        template,
+        progress_template,
+    )
+}
+
+/// yt-dlp arguments to download the video-only stream of a separated plan.
+pub fn video_only_download_args(
+    video: &PlannedVideo,
+    referer: &str,
+    template: &Path,
+    progress_template: &str,
+) -> Vec<OsString> {
+    single_stream_download_args(
+        &video.format,
+        &video.stream_url,
+        referer,
+        template,
+        progress_template,
+    )
+}
+
+fn push_audio_metadata(args: &mut Vec<OsString>, index: usize, lang: &str, label: &str) {
+    args.push(format!("-metadata:s:a:{index}").into());
+    args.push(format!("language={}", audio_language_tag(lang)).into());
+    let label = label.trim();
+    if !label.is_empty() {
+        args.push(format!("-metadata:s:a:{index}").into());
+        args.push(format!("title={label}").into());
+    }
 }
 
 /// ffmpeg arguments to merge the video from the primary file with every audio track.
@@ -471,13 +525,37 @@ pub fn merge_audio_args(inputs: &[MuxInput], output: &Path) -> Vec<OsString> {
     args.push("-c".into());
     args.push("copy".into());
     for (index, input) in inputs.iter().enumerate() {
-        args.push(format!("-metadata:s:a:{index}").into());
-        args.push(format!("language={}", audio_language_tag(&input.lang)).into());
-        let label = input.label.trim();
-        if !label.is_empty() {
-            args.push(format!("-metadata:s:a:{index}").into());
-            args.push(format!("title={label}").into());
-        }
+        push_audio_metadata(&mut args, index, &input.lang, &input.label);
+    }
+    args.push("-f".into());
+    args.push("mp4".into());
+    args.push(output.as_os_str().to_owned());
+    args
+}
+
+/// ffmpeg arguments to merge a video-only input with separately downloaded audio
+/// tracks.
+pub fn merge_video_audio_args(video: &Path, audios: &[MuxInput], output: &Path) -> Vec<OsString> {
+    let mut args: Vec<OsString> = ["-y", "-nostdin", "-hide_banner", "-loglevel", "error"]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+    args.push("-i".into());
+    args.push(video.as_os_str().to_owned());
+    for audio in audios {
+        args.push("-i".into());
+        args.push(audio.path.as_os_str().to_owned());
+    }
+    args.push("-map".into());
+    args.push("0:v:0".into());
+    for index in 0..audios.len() {
+        args.push("-map".into());
+        args.push(format!("{}:a:0", index + 1).into());
+    }
+    args.push("-c".into());
+    args.push("copy".into());
+    for (index, audio) in audios.iter().enumerate() {
+        push_audio_metadata(&mut args, index, &audio.lang, &audio.label);
     }
     args.push("-f".into());
     args.push("mp4".into());
@@ -676,6 +754,7 @@ fn episode_context(
 fn fetched_from_direct(media: direct::DirectMedia, referer: String) -> Fetched {
     let direct::DirectMedia {
         url,
+        video_url,
         heights,
         audios,
         subtitles,
@@ -704,6 +783,7 @@ fn fetched_from_direct(media: direct::DirectMedia, referer: String) -> Fetched {
         audios: fetched_audios,
         subtitles,
         referer,
+        video_url,
     }
 }
 
@@ -731,6 +811,7 @@ async fn fetch_falcon(
         audios,
         subtitles: media.subtitles,
         referer: falcon::embed_url(imdb_id),
+        video_url: None,
     })
 }
 
@@ -814,6 +895,7 @@ async fn fetch_poka(
         audios,
         subtitles: Vec::new(),
         referer: canonical_url(info.media_type, info.tmdb_id),
+        video_url: None,
     })
 }
 
@@ -921,6 +1003,13 @@ fn build_plan(
     subtitles: &[SubtitleOption],
     height: u32,
 ) -> Result<DownloadPlan> {
+    let Fetched {
+        audios: available_audios,
+        subtitles: available_subtitles,
+        referer,
+        video_url,
+    } = fetched;
+    let separate_audio = video_url.is_some();
     let requested_audios: Vec<&str> = audios
         .iter()
         .map(String::as_str)
@@ -929,14 +1018,13 @@ fn build_plan(
         .collect();
     let mut selected: Vec<&FetchedAudio> = Vec::new();
     if requested_audios.is_empty() {
-        let first = fetched
-            .audios
+        let first = available_audios
             .first()
             .ok_or_else(|| JkError::NotFound("el servidor no ofrece pistas de audio".into()))?;
         selected.push(first);
     } else {
         for wanted in requested_audios {
-            let audio = pick_audio(&fetched.audios, wanted).ok_or_else(|| {
+            let audio = pick_audio(&available_audios, wanted).ok_or_else(|| {
                 JkError::NotFound(format!("el audio «{wanted}» ya no está disponible"))
             })?;
             if !selected
@@ -961,7 +1049,11 @@ fn build_plan(
         });
     }
     let mut primary = planned.remove(0);
-    primary.format = format_selector(server, height, Some(&primary.lang));
+    primary.format = if separate_audio {
+        audio_format_selector(server, Some(&primary.lang))
+    } else {
+        format_selector(server, height, Some(&primary.lang))
+    };
     let extra_audios = planned
         .into_iter()
         .map(|mut audio| {
@@ -972,7 +1064,7 @@ fn build_plan(
 
     let mut tracks: Vec<SubtitleTrack> = Vec::new();
     for choice in subtitles {
-        let track = pick_subtitle(&fetched.subtitles, choice)
+        let track = pick_subtitle(&available_subtitles, choice)
             .cloned()
             .ok_or_else(|| {
                 JkError::NotFound(format!(
@@ -988,11 +1080,16 @@ fn build_plan(
         }
     }
 
+    let video = video_url.map(|stream_url| PlannedVideo {
+        stream_url,
+        format: video_format_selector(height),
+    });
     Ok(DownloadPlan {
-        referer: fetched.referer,
+        referer,
         primary,
         extra_audios,
         subtitles: tracks,
+        video,
     })
 }
 
@@ -1056,6 +1153,7 @@ mod tests {
                 },
             ],
             referer: "https://embed.example/".into(),
+            video_url: None,
         }
     }
 
@@ -1145,6 +1243,7 @@ mod tests {
             ],
             subtitles: Vec::new(),
             referer: String::new(),
+            video_url: None,
         };
         let plan = build_plan(
             Server::Poka,
@@ -1162,6 +1261,62 @@ mod tests {
             "https://cdn.example/ta-480.m3u8"
         );
         assert_eq!(plan.extra_audios[0].format, "ba/b");
+    }
+
+    #[test]
+    fn build_plan_keeps_separate_velvet_audio_renditions() {
+        let fetched = Fetched {
+            audios: vec![
+                FetchedAudio::single(
+                    "en".into(),
+                    "English".into(),
+                    vec![1080, 720],
+                    "https://cdn.example/audio_english.m3u8".into(),
+                ),
+                FetchedAudio::single(
+                    "es".into(),
+                    "Spanish".into(),
+                    vec![1080, 720],
+                    "https://cdn.example/audio_spanish.m3u8".into(),
+                ),
+            ],
+            subtitles: Vec::new(),
+            referer: String::new(),
+            video_url: Some("https://cdn.example/master.m3u8".into()),
+        };
+        let plan = build_plan(
+            Server::Velvet,
+            fetched,
+            &["English".into(), "Spanish".into()],
+            &[],
+            720,
+        )
+        .unwrap();
+        assert_eq!(
+            plan.video,
+            Some(PlannedVideo {
+                stream_url: "https://cdn.example/master.m3u8".into(),
+                format: "bv*[height<=720]/bv*".into(),
+            })
+        );
+        assert_eq!(
+            plan.primary,
+            PlannedAudio {
+                lang: "en".into(),
+                label: "English".into(),
+                stream_url: "https://cdn.example/audio_english.m3u8".into(),
+                format: "ba/b".into(),
+            }
+        );
+        assert_eq!(
+            plan.extra_audios,
+            vec![PlannedAudio {
+                lang: "es".into(),
+                label: "Spanish".into(),
+                stream_url: "https://cdn.example/audio_spanish.m3u8".into(),
+                format: "ba/b".into(),
+            }]
+        );
     }
 
     #[test]

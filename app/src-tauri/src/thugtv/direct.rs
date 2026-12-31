@@ -12,7 +12,15 @@ use super::detail::MediaType;
 use super::{API_ORIGINS, SubtitleTrack, api_path, get_api, hls, language_code, non_empty};
 use crate::jkanime::{JkClient, JkError, Result};
 
-/// Direct providers served through `/stream/direct/<provider>/...`.
+/// Velvet source resolver origins used by the ThugTV site, in fallback order.
+pub const VELVET_SOURCE_ORIGINS: [&str; 3] = [
+    "https://knight.thugtvrelay.icu/vc/src",
+    "https://media2.thugtv.st/api/stream/source",
+    "https://media.thugtv.cc/api/stream/source",
+];
+
+/// Direct providers resolved by Remo: Prime and Knight use `/stream/direct/...`
+/// and Velvet uses the site's source resolver.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirectProvider {
     Prime,
@@ -51,6 +59,9 @@ pub struct AudioStream {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectMedia {
     pub url: String,
+    /// Video-only master URL when the server advertises its audio tracks as
+    /// separate HLS renditions (Velvet).
+    pub video_url: Option<String>,
     pub quality: Option<String>,
     /// Distinct heights announced for the stream, highest first.
     pub heights: Vec<u32>,
@@ -111,6 +122,35 @@ pub fn direct_path(
         tmdb_id,
         season_suffix(media_type, season, episode)
     )
+}
+
+/// Velvet source resolver path (`/<type>/<tmdb_id>[/<season>/<episode>]`).
+pub fn velvet_source_path(
+    media_type: MediaType,
+    tmdb_id: u64,
+    season: Option<u32>,
+    episode: Option<u32>,
+) -> String {
+    format!(
+        "{}/{}{}",
+        media_type.as_str(),
+        tmdb_id,
+        season_suffix(media_type, season, episode)
+    )
+}
+
+/// Full Velvet source resolver URLs, in fallback order.
+pub fn velvet_source_urls(
+    media_type: MediaType,
+    tmdb_id: u64,
+    season: Option<u32>,
+    episode: Option<u32>,
+) -> Vec<String> {
+    let path = velvet_source_path(media_type, tmdb_id, season, episode);
+    VELVET_SOURCE_ORIGINS
+        .iter()
+        .map(|origin| format!("{origin}/{path}"))
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -278,6 +318,7 @@ fn media_from_raw(raw: RawMedia, context: &str) -> Result<DirectMedia> {
         .collect();
     Ok(DirectMedia {
         url,
+        video_url: None,
         quality,
         heights,
         variants,
@@ -382,9 +423,22 @@ pub fn parse_direct_http(status: u16, body: &str) -> Result<DirectMedia> {
     )))
 }
 
-/// Replace or fill heights and audio languages with the ones advertised by a
-/// server's master playlist. The stream URL itself never changes.
-pub fn apply_master(media: &mut DirectMedia, m3u8: &str) -> Result<()> {
+fn resolve_hls_uri(base: &str, uri: &str) -> Option<String> {
+    let uri = uri.trim();
+    if uri.is_empty() {
+        return None;
+    }
+    if let Ok(url) = url::Url::parse(uri) {
+        return Some(url.to_string());
+    }
+    url::Url::parse(base)
+        .ok()?
+        .join(uri)
+        .ok()
+        .map(|url| url.to_string())
+}
+
+fn apply_master_impl(media: &mut DirectMedia, m3u8: &str, separate_audios: bool) -> Result<()> {
     let master = hls::parse_master(m3u8)
         .ok_or_else(|| JkError::SiteChanged("el máster HLS no es válido".into()))?;
     let heights = master.heights;
@@ -396,10 +450,27 @@ pub fn apply_master(media: &mut DirectMedia, m3u8: &str) -> Result<()> {
     }
     if !master.audios.is_empty() {
         let heights = media.heights.clone();
+        let base = media.url.clone();
+        let urls: Vec<String> = master
+            .audios
+            .iter()
+            .map(|audio| {
+                if separate_audios {
+                    audio
+                        .uri
+                        .as_deref()
+                        .and_then(|uri| resolve_hls_uri(&base, uri))
+                        .unwrap_or_else(|| base.clone())
+                } else {
+                    base.clone()
+                }
+            })
+            .collect();
         media.audios = master
             .audios
             .into_iter()
-            .map(|audio| {
+            .zip(urls)
+            .map(|(audio, url)| {
                 let raw_lang = audio.lang.trim();
                 let name = audio.name.trim();
                 let label = if name.is_empty() {
@@ -419,13 +490,28 @@ pub fn apply_master(media: &mut DirectMedia, m3u8: &str) -> Result<()> {
                 AudioStream {
                     lang,
                     label,
-                    url: media.url.clone(),
+                    url,
                     heights: heights.clone(),
                 }
             })
             .collect();
+        media.video_url = separate_audios.then_some(base);
+    } else {
+        media.video_url = None;
     }
     Ok(())
+}
+
+/// Replace or fill heights and audio languages with the ones advertised by a
+/// server's master playlist. The stream URL itself never changes.
+pub fn apply_master(media: &mut DirectMedia, m3u8: &str) -> Result<()> {
+    apply_master_impl(media, m3u8, false)
+}
+
+/// Like [`apply_master`], but Velvet audio renditions keep their own playlist
+/// URLs and the master becomes the video-only [`DirectMedia::video_url`].
+pub fn apply_velvet_master(media: &mut DirectMedia, m3u8: &str) -> Result<()> {
+    apply_master_impl(media, m3u8, true)
 }
 
 async fn fetch_direct_http(client: &JkClient, path: &str) -> Result<DirectMedia> {
@@ -451,10 +537,59 @@ async fn fetch_direct_http(client: &JkClient, path: &str) -> Result<DirectMedia>
     Err(last_error.unwrap_or_else(|| JkError::Unavailable("ThugTV no responde".into())))
 }
 
-async fn enrich_from_master(client: &JkClient, media: &mut DirectMedia) {
+fn error_priority(error: &JkError) -> u8 {
+    match error {
+        JkError::NotFound(_) => 4,
+        JkError::SiteChanged(_) => 3,
+        JkError::Unavailable(_) => 2,
+        JkError::Unsupported(_) => 1,
+    }
+}
+
+async fn fetch_velvet_http(
+    client: &JkClient,
+    media_type: MediaType,
+    tmdb_id: u64,
+    season: Option<u32>,
+    episode: Option<u32>,
+) -> Result<DirectMedia> {
+    let mut best_error: Option<JkError> = None;
+    for url in velvet_source_urls(media_type, tmdb_id, season, episode) {
+        let error = match client.get_text_status(&url, None).await {
+            Ok((status, body)) if (200..300).contains(&status) => {
+                match parse_direct_http(status, &body) {
+                    Ok(media) => return Ok(media),
+                    Err(error) => error,
+                }
+            }
+            Ok((status, body)) => match parse_direct_http(status, &body) {
+                Err(error) => error,
+                Ok(_) => {
+                    JkError::SiteChanged(format!("respuesta inesperada de Velvet (HTTP {status})"))
+                }
+            },
+            Err(error) => error,
+        };
+        log::debug!("Velvet {url}: {error}");
+        if best_error
+            .as_ref()
+            .is_none_or(|current| error_priority(&error) > error_priority(current))
+        {
+            best_error = Some(error);
+        }
+    }
+    Err(best_error.unwrap_or_else(|| JkError::Unavailable("ThugTV no responde".into())))
+}
+
+async fn enrich_from_master(client: &JkClient, media: &mut DirectMedia, velvet: bool) {
     match client.get_text(&media.url, None).await {
         Ok(m3u8) => {
-            if let Err(error) = apply_master(media, &m3u8) {
+            let result = if velvet {
+                apply_velvet_master(media, &m3u8)
+            } else {
+                apply_master(media, &m3u8)
+            };
+            if let Err(error) = result {
                 log::warn!("máster HLS de servidor directo ignorado: {error}");
             }
         }
@@ -512,8 +647,9 @@ pub async fn fetch_stream(
 }
 
 /// Fetch Prime, Knight or Velvet. Knight and Velvet take heights and languages from
-/// their master playlist when it is available; Prime reads each audio track's own
-/// master playlist when present.
+/// their master playlist when it is available; Velvet resolves through the site's
+/// source endpoints and keeps its separate audio renditions; Prime reads each audio
+/// track's own master playlist when present.
 pub async fn fetch_direct(
     client: &JkClient,
     provider: DirectProvider,
@@ -522,13 +658,19 @@ pub async fn fetch_direct(
     season: Option<u32>,
     episode: Option<u32>,
 ) -> Result<DirectMedia> {
-    let path = direct_path(provider, media_type, tmdb_id, season, episode);
-    let mut media = fetch_direct_http(client, &path).await?;
+    let mut media = match provider {
+        DirectProvider::Velvet => {
+            fetch_velvet_http(client, media_type, tmdb_id, season, episode).await?
+        }
+        _ => {
+            let path = direct_path(provider, media_type, tmdb_id, season, episode);
+            fetch_direct_http(client, &path).await?
+        }
+    };
     match provider {
         DirectProvider::Prime => enrich_prime_audios(client, &mut media).await,
-        DirectProvider::Knight | DirectProvider::Velvet => {
-            enrich_from_master(client, &mut media).await;
-        }
+        DirectProvider::Knight => enrich_from_master(client, &mut media, false).await,
+        DirectProvider::Velvet => enrich_from_master(client, &mut media, true).await,
     }
     Ok(media)
 }

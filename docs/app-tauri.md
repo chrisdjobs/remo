@@ -115,19 +115,27 @@ Mensajes de error claros con el mismo criterio que el script v1.5:
   `thugtv.st` como alternativa), que envuelve datos de TMDB. El secreto de la API y la clave estática
   de Poka viven solo en `thugtv/`.
 - Falcon se lee del embed HTML y de su máster HLS (alturas de `EXT-X-STREAM-INF`, idiomas de
-  `EXT-X-MEDIA:TYPE=AUDIO`). Citadel, Prime, Knight y Velvet usan los endpoints directos de streaming;
-  Poka descifra con AES-256-GCM cada URL y solo acepta los hosts permitidos. Los estados «sin copia»,
-  «entrega no disponible» o «error del proveedor» se muestran como mensaje del servidor, no como caída
-  de red.
+  `EXT-X-MEDIA:TYPE=AUDIO`). Citadel, Prime y Knight usan los endpoints directos de streaming;
+  Velvet se resuelve con los endpoints de origen del sitio (`knight.thugtvrelay.icu/vc/src/...`,
+  `media2.thugtv.st/api/stream/source/...` y `media.thugtv.cc/api/stream/source/...`, en ese orden de
+  reserva) porque el antiguo `/stream/direct/moviebox` quedó obsoleto. Poka descifra con AES-256-GCM
+  cada URL y solo acepta los hosts permitidos. Los estados «sin copia», «entrega no disponible» o
+  «error del proveedor» se muestran como mensaje del servidor, no como caída de red.
+- El máster HLS de Velvet anuncia cada idioma como una rendición de audio aparte (`EXT-X-MEDIA`
+  con `URI`), así que sus audios no se pueden elegir con el selector combinado de `yt-dlp` sobre el
+  máster. Para Velvet se descarga el vídeo solo del máster (`bv*[height<=H]/bv*`) y cada audio desde
+  su propia lista de reproducción (`ba/b`), y después se unen con `ffmpeg`.
 - La URL de vídeo se resuelve de nuevo en cada intento de descarga (y para cada episodio), porque las
   fichas y tickets caducan. La descarga usa `yt-dlp` (con `--referer` cuando el servidor lo necesita).
 - Si se eligen varios audios, el primero (en el orden del servidor) se descarga con el vídeo y los
-  demás solo como audio en `<datos de la app>/tmp/thugtv-<id>/` (`primary.%(ext)s`, `audio-1.%(ext)s`…).
+  demás solo como audio; en Velvet el vídeo va aparte (`video.%(ext)s`). Todo pasa por
+  `<datos de la app>/tmp/thugtv-<id>/` (`primary.%(ext)s`, `audio-1.%(ext)s`…).
   Las etapas ya completas se reutilizan al reintentar o reanudar; al terminar se unen con
   `ffmpeg -c copy` en `<archivo>.mp4.part` y solo entonces se renombra al MP4 final, con metadatos
   `language` (ISO 639-2/T: `spa`, `eng`…) y `title` por pista. El progreso de yt-dlp se escala entre
-  las etapas (1 + audios extra) y la carpeta temporal se borra al completar el trabajo. Si falta
-  ffmpeg o falla la unión, el fallo es permanente y se borra el `.mp4.part`.
+  las etapas (1 + audios extra, o 2 + audios extra en Velvet) y la carpeta temporal se borra al
+  completar el trabajo. Si falta ffmpeg o falla la unión, el fallo es permanente y se borra el
+  `.mp4.part`.
 - Los subtítulos elegidos se convierten a SRT y se guardan junto al vídeo
   (`<archivo>.<lang>.srt`); si dos comparten idioma se añaden sufijos (`-2`, `-3`…).
 - Las colas antiguas con `audio` / `subtitle` sueltos (o `null`) se cargan y se guardan ya como
@@ -136,18 +144,20 @@ Mensajes de error claros con el mismo criterio que el script v1.5:
   binario del sistema) y se usa para unir las pistas.
 - Películas: `<biblioteca>/<Título (Año)>/<Título (Año)>.mp4`; series: formato Jellyfin
   `<biblioteca>/<Serie>/Season NN/<Serie> - SxxEyy.mp4` o simple `<biblioteca>/<Serie>/<Serie> - NN.mp4`.
-- Riesgos conocidos: Citadel/Poka pueden devolver 403 en sus hosts y Velvet «Invalid playback ticket»;
-  Prime, Knight y Poka no están probados de extremo a extremo; Knight anuncia SAMPLE-AES en su máster;
-  no se automatizan captchas. Ante un 404 o HTML inesperado se devuelve `SiteChanged`. En Falcon, dos
-  pistas con el mismo código de idioma no se distinguen con `ba[language=xx]` (podría bajarse la misma
-  dos veces); en proveedores directos sin rendición solo-audio, `ba/b` puede bajar también vídeo para
-  un audio extra (la unión usa solo su pista de audio); la unión con `-c copy` exige códecs compatibles
-  con MP4 (normalmente AAC) y falla de forma permanente si no lo son. Tras un cierre brusco pueden
-  quedar carpetas huérfanas en `tmp/` (inofensivas).
+- Riesgos conocidos: Citadel/Poka pueden devolver 403 en sus hosts; los endpoints de origen de Velvet
+  pueden cambiar o caducar sus másters firmados (se resuelven en cada intento); Prime, Knight y Poka no
+  están probados de extremo a extremo; Knight anuncia SAMPLE-AES en su máster; no se automatizan
+  captchas. Ante un 404 o HTML inesperado se devuelve `SiteChanged`. En Falcon, dos pistas con el
+  mismo código de idioma no se distinguen con `ba[language=xx]` (podría bajarse la misma dos veces);
+  en proveedores directos sin rendición solo-audio, `ba/b` puede bajar también vídeo para un audio
+  extra (la unión usa solo su pista de audio); las rendiciones de subtítulos HLS de Velvet no se
+  convierten todavía a SRT; la unión con `-c copy` exige códecs compatibles con MP4 (normalmente AAC)
+  y falla de forma permanente si no lo son. Tras un cierre brusco pueden quedar carpetas huérfanas en
+  `tmp/` (inofensivas).
 - Tests sin red en `src-tauri/tests/thugtv.rs` y `downloads.rs` con fixtures guardadas
   (`tests/fixtures/thugtv-*.json/html/m3u8/vtt/srt`), más pruebas puras de `audio_language_tag`,
-  `audio_only_download_args`, `merge_audio_args`, `subtitle_paths` y `staged_file`, y de migración de
-  colas antiguas.
+  `audio_only_download_args`, `video_only_download_args`, `merge_audio_args`,
+  `merge_video_audio_args`, `subtitle_paths` y `staged_file`, y de migración de colas antiguas.
 
 ## Reproducción
 

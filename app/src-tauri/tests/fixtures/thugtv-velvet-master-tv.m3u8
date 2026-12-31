@@ -1,0 +1,29 @@
+#EXTM3U
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Spanish",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/XrIyFuDuFuD9vdy4ZMnFME/moviebox/tvshows/tmdb-1399-tv/S01E01/audio_spanish_bf_1079afafe54a.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Russian",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/cizh8Ds6XgmyAbCH3iz8qL/moviebox/tvshows/tmdb-1399-tv/S01E01/audio_russian_bf_f8079a850165.m3u8"
+#EXT-X-VERSION:7
+#EXT-X-INDEPENDENT-SEGMENTS
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="English",DEFAULT=YES,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/UgilxutUwuNTxoSUxVq_jM/moviebox/tvshows/tmdb-1399-tv/S01E01/audio_english.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Hindi",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/Ya8ZhmzdRdJ80ys1VZLl_D/moviebox/tvshows/tmdb-1399-tv/S01E01/audio_hindi.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Spanish Latin",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/RDKR4ZQEag70A6EbHoDv2T/moviebox/tvshows/tmdb-1399-tv/S01E01/audio_spanishlatin.m3u8"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Portuguese Brazil",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/03jWUt-MYwB2C5nawaUE7q/moviebox/tvshows/tmdb-1399-tv/S01E01/audio_portuguesebrazil.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Arabic",LANGUAGE="ar",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/BQoDNxdMX6I4-HXBQopYeH/moviebox/tvshows/tmdb-1399-tv/S01E01/subtitles_ar.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Bangla",LANGUAGE="bn",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/2xZQ8U3kmucqIqSEqW0knp/moviebox/tvshows/tmdb-1399-tv/S01E01/subtitles_bn.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/D6sQEa9qsYhBWllfTPgGEz/moviebox/tvshows/tmdb-1399-tv/S01E01/subtitles_en.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Spanish",LANGUAGE="es",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/kLfCoKRl-9vuXPS3ylNeXu/moviebox/tvshows/tmdb-1399-tv/S01E01/subtitles_es.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Filipino",LANGUAGE="fil",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/G2eVrqC9F45SH3QGNqEaMv/moviebox/tvshows/tmdb-1399-tv/S01E01/subtitles_fil.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="French",LANGUAGE="fr",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/U4ylhGvKF7vKWKUqwbmrIg/moviebox/tvshows/tmdb-1399-tv/S01E01/subtitles_fr.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Hindi",LANGUAGE="hi",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/LUuAtIT0gp9aO2rkXNNTSj/moviebox/tvshows/tmdb-1399-tv/S01E01/subtitles_hi.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Indonesian",LANGUAGE="in_id",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/fgvGcfj3GJ-Uub07orKDuz/moviebox/tvshows/tmdb-1399-tv/S01E01/subtitles_in_id.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Malay",LANGUAGE="ms",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/2NxHq3MGE9WNZYUh5DN1qG/moviebox/tvshows/tmdb-1399-tv/S01E01/subtitles_ms.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Portuguese",LANGUAGE="pt",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/SfeeAP6Tg7IWwQ9qMXQwcq/moviebox/tvshows/tmdb-1399-tv/S01E01/subtitles_pt.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Russian",LANGUAGE="ru",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/Iyhnbfbyp8nD3cQ6rYVEUS/moviebox/tvshows/tmdb-1399-tv/S01E01/subtitles_ru.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Urdu",LANGUAGE="ur",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/SUYhUUAQhPtu_kqKDr_L4G/moviebox/tvshows/tmdb-1399-tv/S01E01/subtitles_ur.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Chinese",LANGUAGE="zh",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/5lVlEq76VKSJxgdkx4L6yE/moviebox/tvshows/tmdb-1399-tv/S01E01/subtitles_zh.m3u8"
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="Punjabi",LANGUAGE="pa",DEFAULT=NO,AUTOSELECT=YES,URI="https://knight.thugtvrelay.icu/vc/wvXsyp7y5KcRS4cBZ7LBua/moviebox/tvshows/tmdb-1399-tv/S01E01/subtitles_pa.m3u8"
+#EXT-X-STREAM-INF:BANDWIDTH=12000000,RESOLUTION=1920x1080,AUDIO="audio",SUBTITLES="subs"
+https://knight.thugtvrelay.icu/vc/YfQAou8_At887o7JZj8Wig/moviebox/tvshows/tmdb-1399-tv/S01E01/video_main.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720,AUDIO="audio",SUBTITLES="subs"
+https://knight.thugtvrelay.icu/vc/bxS25vc5gDwaPOfg1bWmNE/moviebox/tvshows/tmdb-1399-tv/S01E01/video_720p.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=854x480,AUDIO="audio",SUBTITLES="subs"
+https://knight.thugtvrelay.icu/vc/BvZItbQCVaFXuxf-RJNsVH/moviebox/tvshows/tmdb-1399-tv/S01E01/video_480p.m3u8

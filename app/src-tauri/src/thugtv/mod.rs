@@ -273,6 +273,8 @@ fn language_name(token: &str) -> Option<&'static str> {
         ("hebrew", "he"),
         ("עברית", "he"),
         ("indonesian", "id"),
+        ("filipino", "fil"),
+        ("tagalog", "fil"),
         ("vietnamese", "vi"),
         ("tiếng", "vi"),
         ("thai", "th"),

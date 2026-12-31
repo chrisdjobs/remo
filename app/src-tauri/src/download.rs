@@ -1080,7 +1080,7 @@ impl DownloadManager {
         }
 
         if let Some(plan) = &thugtv_plan
-            && !plan.extra_audios.is_empty()
+            && (plan.video.is_some() || !plan.extra_audios.is_empty())
         {
             return self
                 .attempt_thugtv_audio_tracks(app, job, plan, signal)
@@ -1261,76 +1261,154 @@ impl DownloadManager {
                 transient: false,
             };
         }
-        let total = 1 + plan.extra_audios.len();
+        let total = if plan.video.is_some() {
+            2 + plan.extra_audios.len()
+        } else {
+            1 + plan.extra_audios.len()
+        };
 
-        if staged_file(&staging, "primary").is_none() {
-            let template = staging.join("primary.%(ext)s");
-            let mut cmd = tools::command(tools::ytdlp());
-            if let Some(dir) = tools::managed_ffmpeg_dir() {
-                cmd.arg("--ffmpeg-location").arg(dir);
+        if let Some(video) = &plan.video {
+            if staged_file(&staging, "video").is_none() {
+                let template = staging.join("video.%(ext)s");
+                let mut cmd = tools::command(tools::ytdlp());
+                if let Some(dir) = tools::managed_ffmpeg_dir() {
+                    cmd.arg("--ffmpeg-location").arg(dir);
+                }
+                cmd.args(thugtv_resolve::video_only_download_args(
+                    video,
+                    &plan.referer,
+                    &template,
+                    PROGRESS_TEMPLATE,
+                ));
+                let err = match self.run_ytdlp(app, job, &mut cmd, (0, total), signal).await {
+                    Ok(err) => err,
+                    Err(outcome) => return outcome,
+                };
+                if staged_file(&staging, "video").is_none() {
+                    return ytdlp_missing_output(job, &err);
+                }
             }
-            cmd.args(thugtv_resolve::download_args(
-                plan,
-                &template,
-                PROGRESS_TEMPLATE,
-            ));
-            let err = match self.run_ytdlp(app, job, &mut cmd, (0, total), signal).await {
-                Ok(err) => err,
-                Err(outcome) => return outcome,
-            };
-            if staged_file(&staging, "primary").is_none() {
-                return ytdlp_missing_output(job, &err);
-            }
-        }
-
-        for (index, audio) in plan.extra_audios.iter().enumerate() {
-            let stem = format!("audio-{}", index + 1);
-            if staged_file(&staging, &stem).is_some() {
-                continue;
-            }
-            let template = staging.join(format!("{stem}.%(ext)s"));
-            let mut cmd = tools::command(tools::ytdlp());
-            if let Some(dir) = tools::managed_ffmpeg_dir() {
-                cmd.arg("--ffmpeg-location").arg(dir);
-            }
-            cmd.args(thugtv_resolve::audio_only_download_args(
-                audio,
-                &plan.referer,
-                &template,
-                PROGRESS_TEMPLATE,
-            ));
-            let err = match self
-                .run_ytdlp(app, job, &mut cmd, (index + 1, total), signal)
-                .await
+            for (index, audio) in std::iter::once(&plan.primary)
+                .chain(plan.extra_audios.iter())
+                .enumerate()
             {
-                Ok(err) => err,
-                Err(outcome) => return outcome,
-            };
-            if staged_file(&staging, &stem).is_none() {
-                return ytdlp_missing_output(job, &err);
+                let stem = format!("audio-{}", index + 1);
+                if staged_file(&staging, &stem).is_some() {
+                    continue;
+                }
+                let template = staging.join(format!("{stem}.%(ext)s"));
+                let mut cmd = tools::command(tools::ytdlp());
+                if let Some(dir) = tools::managed_ffmpeg_dir() {
+                    cmd.arg("--ffmpeg-location").arg(dir);
+                }
+                cmd.args(thugtv_resolve::audio_only_download_args(
+                    audio,
+                    &plan.referer,
+                    &template,
+                    PROGRESS_TEMPLATE,
+                ));
+                let err = match self
+                    .run_ytdlp(app, job, &mut cmd, (index + 1, total), signal)
+                    .await
+                {
+                    Ok(err) => err,
+                    Err(outcome) => return outcome,
+                };
+                if staged_file(&staging, &stem).is_none() {
+                    return ytdlp_missing_output(job, &err);
+                }
+            }
+        } else {
+            if staged_file(&staging, "primary").is_none() {
+                let template = staging.join("primary.%(ext)s");
+                let mut cmd = tools::command(tools::ytdlp());
+                if let Some(dir) = tools::managed_ffmpeg_dir() {
+                    cmd.arg("--ffmpeg-location").arg(dir);
+                }
+                cmd.args(thugtv_resolve::download_args(
+                    plan,
+                    &template,
+                    PROGRESS_TEMPLATE,
+                ));
+                let err = match self.run_ytdlp(app, job, &mut cmd, (0, total), signal).await {
+                    Ok(err) => err,
+                    Err(outcome) => return outcome,
+                };
+                if staged_file(&staging, "primary").is_none() {
+                    return ytdlp_missing_output(job, &err);
+                }
+            }
+            for (index, audio) in plan.extra_audios.iter().enumerate() {
+                let stem = format!("audio-{}", index + 1);
+                if staged_file(&staging, &stem).is_some() {
+                    continue;
+                }
+                let template = staging.join(format!("{stem}.%(ext)s"));
+                let mut cmd = tools::command(tools::ytdlp());
+                if let Some(dir) = tools::managed_ffmpeg_dir() {
+                    cmd.arg("--ffmpeg-location").arg(dir);
+                }
+                cmd.args(thugtv_resolve::audio_only_download_args(
+                    audio,
+                    &plan.referer,
+                    &template,
+                    PROGRESS_TEMPLATE,
+                ));
+                let err = match self
+                    .run_ytdlp(app, job, &mut cmd, (index + 1, total), signal)
+                    .await
+                {
+                    Ok(err) => err,
+                    Err(outcome) => return outcome,
+                };
+                if staged_file(&staging, &stem).is_none() {
+                    return ytdlp_missing_output(job, &err);
+                }
             }
         }
 
         let mut inputs = Vec::with_capacity(total);
-        let Some(primary) = staged_file(&staging, "primary") else {
-            return ytdlp_missing_output(job, "");
-        };
-        inputs.push(thugtv_resolve::MuxInput {
-            path: primary,
-            lang: plan.primary.lang.clone(),
-            label: plan.primary.label.clone(),
-        });
-        for (index, audio) in plan.extra_audios.iter().enumerate() {
-            let stem = format!("audio-{}", index + 1);
-            let Some(path) = staged_file(&staging, &stem) else {
+        let video_input = if plan.video.is_some() {
+            for (index, audio) in std::iter::once(&plan.primary)
+                .chain(plan.extra_audios.iter())
+                .enumerate()
+            {
+                let stem = format!("audio-{}", index + 1);
+                let Some(path) = staged_file(&staging, &stem) else {
+                    return ytdlp_missing_output(job, "");
+                };
+                inputs.push(thugtv_resolve::MuxInput {
+                    path,
+                    lang: audio.lang.clone(),
+                    label: audio.label.clone(),
+                });
+            }
+            let Some(video) = staged_file(&staging, "video") else {
+                return ytdlp_missing_output(job, "");
+            };
+            Some(video)
+        } else {
+            let Some(primary) = staged_file(&staging, "primary") else {
                 return ytdlp_missing_output(job, "");
             };
             inputs.push(thugtv_resolve::MuxInput {
-                path,
-                lang: audio.lang.clone(),
-                label: audio.label.clone(),
+                path: primary,
+                lang: plan.primary.lang.clone(),
+                label: plan.primary.label.clone(),
             });
-        }
+            for (index, audio) in plan.extra_audios.iter().enumerate() {
+                let stem = format!("audio-{}", index + 1);
+                let Some(path) = staged_file(&staging, &stem) else {
+                    return ytdlp_missing_output(job, "");
+                };
+                inputs.push(thugtv_resolve::MuxInput {
+                    path,
+                    lang: audio.lang.clone(),
+                    label: audio.label.clone(),
+                });
+            }
+            None
+        };
 
         let Some(ffmpeg) = tools::ffmpeg() else {
             return Outcome::Failed {
@@ -1342,7 +1420,12 @@ impl DownloadManager {
         let temp = job.output.with_extension("mp4.part");
         let _ = tokio::fs::remove_file(&temp).await;
         let mut cmd = tools::command(ffmpeg);
-        cmd.args(thugtv_resolve::merge_audio_args(&inputs, &temp));
+        let merge_args = if let Some(video) = &video_input {
+            thugtv_resolve::merge_video_audio_args(video, &inputs, &temp)
+        } else {
+            thugtv_resolve::merge_audio_args(&inputs, &temp)
+        };
+        cmd.args(merge_args);
         cmd.stdout(Stdio::null());
         cmd.stderr(Stdio::piped());
         cmd.kill_on_drop(true);
