@@ -16,10 +16,11 @@ use std::time::{Duration, Instant};
 
 use remo_lib::download::{
     DownloadManager, EpisodeRequest, Job, PelisJob, PelisRequest, PelisWebJob, PelisWebKind,
-    PelisWebRequest, Status, YoutubeRequest,
+    PelisWebRequest, Status, ThugtvJob, ThugtvRequest, YoutubeRequest,
 };
 use remo_lib::jkanime::JkClient;
 use remo_lib::library::{self, Layout};
+use remo_lib::thugtv::resolve::{Server, SubtitleOption};
 use remo_lib::tools;
 use remo_lib::youtube::{AudioCodec, YtFormat, YtItem};
 
@@ -291,6 +292,7 @@ async fn interrupted_download_with_partials_is_resumed_after_restore() {
         yt_format: None,
         pelis: None,
         pelis_web: None,
+        thugtv: None,
     }];
     std::fs::write(&state, serde_json::to_string(&saved).unwrap()).unwrap();
 
@@ -459,6 +461,7 @@ async fn ytdlp_resumes_saved_fragments_after_restore() {
         yt_format: Some(YtFormat::Video { max_height: None }),
         pelis: None,
         pelis_web: None,
+        thugtv: None,
     };
     std::fs::write(&state, serde_json::to_string(&[job]).unwrap()).unwrap();
 
@@ -537,6 +540,7 @@ fn old_queue_entries_load_without_youtube_fields() {
     assert!(jobs[0].video_title.is_none());
     assert!(jobs[0].pelis.is_none());
     assert!(jobs[0].pelis_web.is_none());
+    assert!(jobs[0].thugtv.is_none());
 }
 
 #[test]
@@ -838,6 +842,7 @@ async fn restore_pauses_active_web_jobs() {
             quality: Some("1080-HD".into()),
             kind: PelisWebKind::Link,
         }),
+        thugtv: None,
     }];
     std::fs::write(&state, serde_json::to_string(&saved).unwrap()).unwrap();
 
@@ -857,5 +862,216 @@ async fn restore_pauses_active_web_jobs() {
         "no debe abrirse ninguna ventana al restaurar: {:?}",
         dm.jobs()[0].status
     );
+    let _ = std::fs::remove_dir_all(lib);
+}
+
+// ---------------------------------------------------------------- ThugTV
+
+fn thugtv_job(url: &str, server: Server, audio: Option<&str>) -> ThugtvJob {
+    ThugtvJob {
+        url: url.into(),
+        server,
+        audio: audio.map(str::to_string),
+        subtitle: Some(SubtitleOption {
+            lang: "es".into(),
+            label: "Español".into(),
+        }),
+        height: 1080,
+    }
+}
+
+fn thugtv_request(name: &str, is_movie: bool, season: u32, episode: u32) -> ThugtvRequest {
+    // URL inválida a propósito: el trabajo falla sin salir a la red
+    let url = "https://example.invalid/thugtv";
+    ThugtvRequest {
+        name: name.into(),
+        url: url.into(),
+        is_movie,
+        season,
+        episode,
+        thugtv: thugtv_job(url, Server::Falcon, Some("Español")),
+    }
+}
+
+#[test]
+fn thugtv_job_serializes_for_the_frontend() {
+    let job = ThugtvJob {
+        url: "https://thugtv.cc/movie/940009".into(),
+        server: Server::Falcon,
+        audio: Some("Español".into()),
+        subtitle: Some(SubtitleOption {
+            lang: "es".into(),
+            label: "Español".into(),
+        }),
+        height: 1080,
+    };
+    let value = serde_json::to_value(&job).unwrap();
+    assert_eq!(value["url"], "https://thugtv.cc/movie/940009");
+    assert_eq!(value["server"], "falcon");
+    assert_eq!(value["audio"], "Español");
+    assert_eq!(value["subtitle"]["lang"], "es");
+    assert_eq!(value["subtitle"]["label"], "Español");
+    assert_eq!(value["height"], 1080);
+    let back: ThugtvJob = serde_json::from_value(value).unwrap();
+    assert_eq!(back, job);
+
+    // audio y subtitle son opcionales
+    let minimal: ThugtvJob = serde_json::from_value(serde_json::json!({
+        "url": "https://thugtv.cc/tv/1399",
+        "server": "poka",
+        "height": 720
+    }))
+    .unwrap();
+    assert_eq!(minimal.server, Server::Poka);
+    assert!(minimal.audio.is_none());
+    assert!(minimal.subtitle.is_none());
+
+    let full = Job {
+        id: 1,
+        anime: "Ray Gunn (2026)".into(),
+        anime_url: job.url.clone(),
+        is_movie: true,
+        season: 1,
+        episode: 1,
+        output: PathBuf::from("/library/Ray Gunn (2026)/Ray Gunn (2026).mp4"),
+        status: Status::Done,
+        attempts: 0,
+        video_url: None,
+        video_title: None,
+        yt_format: None,
+        pelis: None,
+        pelis_web: None,
+        thugtv: Some(job),
+    };
+    let value = serde_json::to_value(&full).unwrap();
+    assert_eq!(value["thugtv"]["server"], "falcon");
+    assert_eq!(value["thugtv"]["subtitle"]["lang"], "es");
+    let back: Job = serde_json::from_value(value).unwrap();
+    assert!(back.thugtv.is_some());
+    assert_eq!(back.label(), "Ray Gunn (2026)");
+}
+
+#[tokio::test]
+async fn thugtv_jobs_have_movie_and_series_paths_and_are_deduplicated() {
+    let app = tauri::test::mock_app();
+    let dm = DownloadManager::new(1, JkClient::new(), None);
+    let lib = temp_library("thugtv-paths");
+
+    let mut duplicate_movie = thugtv_request("Ray Gunn (2026)", true, 1, 1);
+    duplicate_movie.thugtv.server = Server::Poka;
+    let mut duplicate_episode = thugtv_request("Severance", false, 1, 1);
+    duplicate_episode.thugtv.audio = Some("English".into());
+    let ids = dm.enqueue_thugtv(
+        app.handle(),
+        &lib,
+        Layout::Jellyfin,
+        vec![
+            thugtv_request("Ray Gunn (2026)", true, 1, 1),
+            duplicate_movie,
+            thugtv_request("Severance", false, 1, 1),
+            duplicate_episode,
+            thugtv_request("Severance", false, 1, 2),
+        ],
+    );
+    assert_eq!(ids.len(), 3, "los duplicados se ignoran");
+    let jobs = dm.jobs();
+    let movie = jobs.iter().find(|j| j.anime == "Ray Gunn (2026)").unwrap();
+    assert!(movie.is_movie);
+    assert_eq!(movie.label(), "Ray Gunn (2026)");
+    assert!(
+        movie
+            .output
+            .ends_with("Ray Gunn (2026)/Ray Gunn (2026).mp4"),
+        "{}",
+        movie.output.display()
+    );
+    let episode1 = jobs
+        .iter()
+        .find(|j| j.anime == "Severance" && j.episode == 1)
+        .unwrap();
+    assert!(!episode1.is_movie);
+    assert_eq!(episode1.label(), "Severance T1 E1");
+    assert!(
+        episode1
+            .output
+            .ends_with("Severance/Season 01/Severance - S01E01.mp4"),
+        "{}",
+        episode1.output.display()
+    );
+    let episode2 = jobs
+        .iter()
+        .find(|j| j.anime == "Severance" && j.episode == 2)
+        .unwrap();
+    assert!(
+        episode2
+            .output
+            .ends_with("Severance/Season 01/Severance - S01E02.mp4"),
+        "{}",
+        episode2.output.display()
+    );
+    assert_eq!(
+        movie.thugtv.as_ref().map(|t| t.server),
+        Some(Server::Falcon)
+    );
+    assert_eq!(movie.anime_url, movie.thugtv.as_ref().unwrap().url);
+    for id in ids {
+        dm.cancel(app.handle(), id);
+    }
+    let _ = std::fs::remove_dir_all(lib);
+
+    // Sin formato Jellyfin, las series van a `<Serie>/<Serie> - NN.mp4`;
+    // las películas siempre a su propia carpeta.
+    let dm = DownloadManager::new(1, JkClient::new(), None);
+    let lib = temp_library("thugtv-simple");
+    let ids = dm.enqueue_thugtv(
+        app.handle(),
+        &lib,
+        Layout::Simple,
+        vec![
+            thugtv_request("Severance", false, 1, 3),
+            thugtv_request("Ray Gunn (2026)", true, 1, 1),
+        ],
+    );
+    let jobs = dm.jobs();
+    let episode = jobs.iter().find(|j| j.anime == "Severance").unwrap();
+    assert!(
+        episode.output.ends_with("Severance/Severance - 03.mp4"),
+        "{}",
+        episode.output.display()
+    );
+    let movie = jobs.iter().find(|j| j.anime == "Ray Gunn (2026)").unwrap();
+    assert!(
+        movie
+            .output
+            .ends_with("Ray Gunn (2026)/Ray Gunn (2026).mp4"),
+        "{}",
+        movie.output.display()
+    );
+    for id in ids {
+        dm.cancel(app.handle(), id);
+    }
+    let _ = std::fs::remove_dir_all(lib);
+}
+
+#[tokio::test]
+async fn thugtv_invalid_url_fails_permanently() {
+    let app = tauri::test::mock_app();
+    let dm = DownloadManager::new(1, JkClient::new(), None);
+    let lib = temp_library("thugtv-fail");
+    let ids = dm.enqueue_thugtv(
+        app.handle(),
+        &lib,
+        Layout::Jellyfin,
+        vec![thugtv_request("Ray Gunn (2026)", true, 1, 1)],
+    );
+    let job = wait_for(&dm, ids[0], 20, |s| matches!(s, Status::Failed { .. })).await;
+    match &job.status {
+        Status::Failed { message } => assert!(
+            message.contains("ThugTV"),
+            "el fallo de la ficha debe ser permanente: {message}"
+        ),
+        other => panic!("debería fallar sin reintentar, está en {other:?}"),
+    }
+    assert_eq!(job.attempts, 1, "un fallo permanente no se reintenta");
     let _ = std::fs::remove_dir_all(lib);
 }

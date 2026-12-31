@@ -20,6 +20,8 @@ use tokio::sync::{Semaphore, watch};
 use crate::jkanime::{JkClient, JkError, episode};
 use crate::library::{self, Layout};
 use crate::pelisforte::resolve;
+use crate::thugtv::detail;
+use crate::thugtv::resolve as thugtv_resolve;
 use crate::tools;
 use crate::webdl;
 use crate::youtube::{self, YtFormat, YtItem};
@@ -108,6 +110,9 @@ pub struct Job {
     /// PelisForte: descarga interactiva en una ventana integrada (Byse y enlaces).
     #[serde(default)]
     pub pelis_web: Option<PelisWebJob>,
+    /// ThugTV: servidor, audio, subtítulo y calidad elegidos (se resuelven en cada intento).
+    #[serde(default)]
+    pub thugtv: Option<ThugtvJob>,
 }
 
 impl Job {
@@ -121,6 +126,13 @@ impl Job {
         }
         if self.pelis.is_some() || self.pelis_web.is_some() {
             return self.anime.clone();
+        }
+        if self.thugtv.is_some() {
+            return if self.is_movie {
+                self.anime.clone()
+            } else {
+                format!("{} T{} E{}", self.anime, self.season, self.episode)
+            };
         }
         if self.is_movie {
             format!("{} (película)", self.anime)
@@ -188,6 +200,36 @@ pub struct PelisWebRequest {
     /// URL de la ficha.
     pub url: String,
     pub pelis_web: PelisWebJob,
+}
+
+/// Datos de un trabajo de ThugTV en la cola. La URL, las pistas y los enlaces se
+/// vuelven a resolver en cada intento porque los tokens caducan.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ThugtvJob {
+    /// URL canónica de la película o serie (`https://thugtv.cc/movie/<id>`).
+    pub url: String,
+    pub server: thugtv_resolve::Server,
+    /// Etiqueta o código del audio elegido; `None` usa la primera pista del servidor.
+    #[serde(default)]
+    pub audio: Option<String>,
+    /// Subtítulo elegido; `None` descarga sin subtítulo.
+    #[serde(default)]
+    pub subtitle: Option<thugtv_resolve::SubtitleOption>,
+    /// Altura máxima elegida (1080, 720…).
+    pub height: u32,
+}
+
+/// Un título o episodio de ThugTV a descargar.
+#[derive(Debug, Clone)]
+pub struct ThugtvRequest {
+    /// Para películas, "Título (Año)"; para series, el título de la serie.
+    pub name: String,
+    /// URL de la ficha en ThugTV.
+    pub url: String,
+    pub is_movie: bool,
+    pub season: u32,
+    pub episode: u32,
+    pub thugtv: ThugtvJob,
 }
 
 #[derive(Debug, Clone)]
@@ -376,6 +418,7 @@ impl DownloadManager {
                     yt_format: None,
                     pelis: None,
                     pelis_web: None,
+                    thugtv: None,
                 };
                 inner.jobs.push(job.clone());
                 job
@@ -432,6 +475,7 @@ impl DownloadManager {
                     yt_format: Some(req.format.clone()),
                     pelis: None,
                     pelis_web: None,
+                    thugtv: None,
                 };
                 inner.jobs.push(job.clone());
                 job
@@ -483,6 +527,7 @@ impl DownloadManager {
                     yt_format: None,
                     pelis: Some(req.pelis.clone()),
                     pelis_web: None,
+                    thugtv: None,
                 };
                 inner.jobs.push(job.clone());
                 job
@@ -534,6 +579,66 @@ impl DownloadManager {
                     yt_format: None,
                     pelis: None,
                     pelis_web: Some(req.pelis_web.clone()),
+                    thugtv: None,
+                };
+                inner.jobs.push(job.clone());
+                job
+            };
+            ids.push(job.id);
+            log::info!("{}: en cola → {}", job.label(), job.output.display());
+            let _ = app.emit(EVENT, &job);
+            self.start(app, job.id);
+        }
+        self.changed();
+        ids
+    }
+
+    /// Encola títulos y episodios de ThugTV. Los que ya están en cola, en curso o en
+    /// pausa para el mismo archivo se ignoran.
+    pub fn enqueue_thugtv<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        library_dir: &Path,
+        layout: Layout,
+        requests: Vec<ThugtvRequest>,
+    ) -> Vec<u64> {
+        let mut ids = Vec::new();
+        for req in requests {
+            let output = thugtv_output_path(
+                library_dir,
+                layout,
+                &req.name,
+                req.is_movie,
+                req.season,
+                req.episode,
+            );
+            let job = {
+                let mut inner = self.inner.lock().unwrap();
+                if inner
+                    .jobs
+                    .iter()
+                    .any(|j| j.output == output && !j.status.is_finished())
+                {
+                    continue;
+                }
+                let id = inner.next_id;
+                inner.next_id += 1;
+                let job = Job {
+                    id,
+                    anime: req.name.clone(),
+                    anime_url: req.url.clone(),
+                    is_movie: req.is_movie,
+                    season: req.season,
+                    episode: req.episode,
+                    output,
+                    status: Status::Queued,
+                    attempts: 0,
+                    video_url: None,
+                    video_title: None,
+                    yt_format: None,
+                    pelis: None,
+                    pelis_web: None,
+                    thugtv: Some(req.thugtv.clone()),
                 };
                 inner.jobs.push(job.clone());
                 job
@@ -824,7 +929,35 @@ impl DownloadManager {
         // En YouTube el enlace ya es el del vídeo: no hay que resolver ninguna fuente.
         // En PelisForte la opción se resuelve en cada intento (los tokens caducan).
         let mut resolved: Option<resolve::Resolved> = None;
-        let url = if job.yt_format.is_some() {
+        let mut thugtv_plan: Option<thugtv_resolve::DownloadPlan> = None;
+        let url = if let Some(thugtv) = &job.thugtv {
+            self.set_status(app, job.id, Status::Resolving);
+            let result = tokio::select! {
+                r = resolve_thugtv(&self.client, thugtv, job.is_movie, job.season, job.episode) => r,
+                _ = signal.changed() => return stop_outcome(*signal.borrow()),
+            };
+            match result {
+                Ok(plan) => {
+                    log::debug!(
+                        "{}: {} · audio {:?} · {}p",
+                        job.label(),
+                        thugtv.server.label(),
+                        thugtv.audio,
+                        thugtv.height
+                    );
+                    let stream_url = plan.stream_url.clone();
+                    thugtv_plan = Some(plan);
+                    stream_url
+                }
+                Err(e) => {
+                    let transient = matches!(e, JkError::Unavailable(_));
+                    return Outcome::Failed {
+                        message: e.to_string(),
+                        transient,
+                    };
+                }
+            }
+        } else if job.yt_format.is_some() {
             job.video_url
                 .clone()
                 .unwrap_or_else(|| job.anime_url.clone())
@@ -884,6 +1017,38 @@ impl DownloadManager {
             };
         }
 
+        if let Some(plan) = &thugtv_plan
+            && let Some(sub) = &plan.subtitle
+        {
+            let referer = plan.referer.trim();
+            let referer = (!referer.is_empty()).then_some(referer);
+            let body = tokio::select! {
+                r = self.client.get_text(&sub.url, referer) => r,
+                _ = signal.changed() => return stop_outcome(*signal.borrow()),
+            };
+            let text = match body {
+                Ok(text) => text,
+                Err(e) => {
+                    log::warn!(
+                        "{}: no se pudo descargar el subtítulo {}: {e}",
+                        job.label(),
+                        sub.label
+                    );
+                    return Outcome::Failed {
+                        message: format!("no se pudo descargar el subtítulo ({}): {e}", sub.label),
+                        transient: matches!(e, JkError::Unavailable(_)),
+                    };
+                }
+            };
+            let sub_path = thugtv_resolve::subtitle_path(&job.output, &sub.lang);
+            if let Err(e) = tokio::fs::write(&sub_path, thugtv_resolve::to_srt(&text)).await {
+                return Outcome::Failed {
+                    message: format!("no se pudo guardar {}: {e}", sub_path.display()),
+                    transient: false,
+                };
+            }
+        }
+
         let template = job.output.with_extension("%(ext)s");
         let mut cmd = tools::command(tools::ytdlp());
         if let Some(dir) = tools::managed_ffmpeg_dir() {
@@ -901,6 +1066,12 @@ impl DownloadManager {
                 &url,
                 &r.referer,
                 pelis.height,
+                &template,
+                PROGRESS_TEMPLATE,
+            ));
+        } else if let Some(plan) = &thugtv_plan {
+            cmd.args(thugtv_resolve::download_args(
+                plan,
                 &template,
                 PROGRESS_TEMPLATE,
             ));
@@ -1088,6 +1259,50 @@ impl DownloadManager {
         }
         outcome
     }
+}
+
+/// Ruta de un título de ThugTV: las películas siempre van en su carpeta
+/// (`<Título (Año)>/<Título (Año)>.mp4`); las series siguen el formato elegido.
+fn thugtv_output_path(
+    library_dir: &Path,
+    layout: Layout,
+    name: &str,
+    is_movie: bool,
+    season: u32,
+    episode: u32,
+) -> PathBuf {
+    if is_movie {
+        library::output_path(library_dir, Layout::Simple, name, true, season, episode)
+    } else {
+        library::output_path(library_dir, layout, name, false, season, episode)
+    }
+}
+
+/// Resuelve los datos actuales de un trabajo de ThugTV (ficha + servidor elegido).
+async fn resolve_thugtv(
+    client: &JkClient,
+    job: &ThugtvJob,
+    is_movie: bool,
+    season: u32,
+    episode: u32,
+) -> crate::jkanime::Result<thugtv_resolve::DownloadPlan> {
+    let info = detail::fetch_info(client, &job.url).await?;
+    let (season, episode) = if is_movie {
+        (None, None)
+    } else {
+        (Some(season), Some(episode))
+    };
+    thugtv_resolve::resolve(
+        client,
+        &info,
+        season,
+        episode,
+        job.server,
+        job.audio.as_deref(),
+        job.subtitle.as_ref(),
+        job.height,
+    )
+    .await
 }
 
 /// Mueve lo descargado en la ventana integrada al archivo final de la película.
