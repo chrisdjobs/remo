@@ -945,7 +945,7 @@ impl DownloadManager {
                         thugtv.audio,
                         thugtv.height
                     );
-                    let stream_url = plan.stream_url.clone();
+                    let stream_url = plan.primary.stream_url.clone();
                     thugtv_plan = Some(plan);
                     stream_url
                 }
@@ -1018,34 +1018,39 @@ impl DownloadManager {
         }
 
         if let Some(plan) = &thugtv_plan
-            && let Some(sub) = &plan.subtitle
+            && !plan.subtitles.is_empty()
         {
             let referer = plan.referer.trim();
             let referer = (!referer.is_empty()).then_some(referer);
-            let body = tokio::select! {
-                r = self.client.get_text(&sub.url, referer) => r,
-                _ = signal.changed() => return stop_outcome(*signal.borrow()),
-            };
-            let text = match body {
-                Ok(text) => text,
-                Err(e) => {
-                    log::warn!(
-                        "{}: no se pudo descargar el subtítulo {}: {e}",
-                        job.label(),
-                        sub.label
-                    );
+            let paths = thugtv_resolve::subtitle_paths(&job.output, &plan.subtitles);
+            for (sub, sub_path) in plan.subtitles.iter().zip(paths) {
+                let body = tokio::select! {
+                    r = self.client.get_text(&sub.url, referer) => r,
+                    _ = signal.changed() => return stop_outcome(*signal.borrow()),
+                };
+                let text = match body {
+                    Ok(text) => text,
+                    Err(e) => {
+                        log::warn!(
+                            "{}: no se pudo descargar el subtítulo {}: {e}",
+                            job.label(),
+                            sub.label
+                        );
+                        return Outcome::Failed {
+                            message: format!(
+                                "no se pudo descargar el subtítulo ({}): {e}",
+                                sub.label
+                            ),
+                            transient: matches!(e, JkError::Unavailable(_)),
+                        };
+                    }
+                };
+                if let Err(e) = tokio::fs::write(&sub_path, thugtv_resolve::to_srt(&text)).await {
                     return Outcome::Failed {
-                        message: format!("no se pudo descargar el subtítulo ({}): {e}", sub.label),
-                        transient: matches!(e, JkError::Unavailable(_)),
+                        message: format!("no se pudo guardar {}: {e}", sub_path.display()),
+                        transient: false,
                     };
                 }
-            };
-            let sub_path = thugtv_resolve::subtitle_path(&job.output, &sub.lang);
-            if let Err(e) = tokio::fs::write(&sub_path, thugtv_resolve::to_srt(&text)).await {
-                return Outcome::Failed {
-                    message: format!("no se pudo guardar {}: {e}", sub_path.display()),
-                    transient: false,
-                };
             }
         }
 
@@ -1292,15 +1297,10 @@ async fn resolve_thugtv(
     } else {
         (Some(season), Some(episode))
     };
+    let audios: Vec<String> = job.audio.iter().cloned().collect();
+    let subtitles: Vec<thugtv_resolve::SubtitleOption> = job.subtitle.iter().cloned().collect();
     thugtv_resolve::resolve(
-        client,
-        &info,
-        season,
-        episode,
-        job.server,
-        job.audio.as_deref(),
-        job.subtitle.as_ref(),
-        job.height,
+        client, &info, season, episode, job.server, &audios, &subtitles, job.height,
     )
     .await
 }

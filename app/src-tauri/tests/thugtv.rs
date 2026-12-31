@@ -7,7 +7,7 @@ use remo_lib::thugtv::detail::{
     MediaType, ThugtvInfo, ThugtvRef, canonical_url, parse_movie, parse_season, parse_tv, parse_url,
 };
 use remo_lib::thugtv::resolve::{
-    self, AudioOption, DownloadPlan, Server, ServerOptions, SubtitleOption,
+    self, AudioOption, DownloadPlan, PlannedAudio, Server, ServerOptions, SubtitleOption,
 };
 use remo_lib::thugtv::search::{parse_search, search_url};
 use remo_lib::thugtv::{SubtitleTrack, direct, falcon, hls, language_code, poka};
@@ -954,15 +954,51 @@ fn resolve_format_selector_and_download_args() {
         );
     }
 
-    let plan = DownloadPlan {
+    assert_eq!(
+        resolve::audio_format_selector(Server::Falcon, Some("es")),
+        "ba[language=es]"
+    );
+    assert_eq!(
+        resolve::audio_format_selector(Server::Falcon, Some("")),
+        "ba/b"
+    );
+    for server in [
+        Server::Citadel,
+        Server::Prime,
+        Server::Poka,
+        Server::Knight,
+        Server::Velvet,
+    ] {
+        assert_eq!(resolve::audio_format_selector(server, Some("en")), "ba/b");
+    }
+
+    let primary = PlannedAudio {
+        lang: "es".into(),
+        label: "Español".into(),
         stream_url: "https://cdn.example/master.m3u8".into(),
-        referer: "https://thugtv.cc/movie/940009".into(),
         format: "bv*[height<=1080]+ba[language=es]".into(),
-        subtitle: Some(SubtitleTrack {
-            lang: "es".into(),
-            label: "Español".into(),
-            url: "https://cdn.example/es.vtt".into(),
-        }),
+    };
+    let plan = DownloadPlan {
+        referer: "https://thugtv.cc/movie/940009".into(),
+        primary: primary.clone(),
+        extra_audios: vec![PlannedAudio {
+            lang: "en".into(),
+            label: "English".into(),
+            stream_url: "https://cdn.example/audio-en.m3u8".into(),
+            format: "ba[language=en]".into(),
+        }],
+        subtitles: vec![
+            SubtitleTrack {
+                lang: "es".into(),
+                label: "Español".into(),
+                url: "https://cdn.example/es.vtt".into(),
+            },
+            SubtitleTrack {
+                lang: "en".into(),
+                label: "English".into(),
+                url: "https://cdn.example/en.vtt".into(),
+            },
+        ],
     };
     let template = Path::new("/tmp/Ray Gunn (2026).%(ext)s");
     let template_text = template.to_string_lossy().into_owned();
@@ -974,7 +1010,10 @@ fn resolve_format_selector_and_download_args() {
         args.windows(2)
             .any(|w| w[0] == "--referer" && w[1] == plan.referer)
     );
-    assert!(args.windows(2).any(|w| w[0] == "-f" && w[1] == plan.format));
+    assert!(
+        args.windows(2)
+            .any(|w| w[0] == "-f" && w[1] == primary.format)
+    );
     assert!(
         args.windows(2)
             .any(|w| w[0] == "-o" && w[1] == template_text)
@@ -985,7 +1024,7 @@ fn resolve_format_selector_and_download_args() {
     );
     assert_eq!(
         args.last().map(String::as_str),
-        Some(plan.stream_url.as_str())
+        Some(primary.stream_url.as_str())
     );
     assert!(args.contains(&"--merge-output-format".to_string()));
 
@@ -1020,6 +1059,26 @@ fn resolve_subtitle_path_and_vtt_to_srt() {
         resolve::subtitle_path(output, ""),
         Path::new("/library/Ray Gunn (2026)/Ray Gunn (2026).und.srt")
     );
+
+    let tracks: Vec<SubtitleTrack> = ["es", "es", "es-2", "", "ES"]
+        .into_iter()
+        .map(|lang| SubtitleTrack {
+            lang: lang.into(),
+            label: lang.into(),
+            url: format!("https://cdn.example/{lang}.vtt"),
+        })
+        .collect();
+    assert_eq!(
+        resolve::subtitle_paths(output, &tracks),
+        [
+            Path::new("/library/Ray Gunn (2026)/Ray Gunn (2026).es.srt"),
+            Path::new("/library/Ray Gunn (2026)/Ray Gunn (2026).es-2.srt"),
+            Path::new("/library/Ray Gunn (2026)/Ray Gunn (2026).es-2-2.srt"),
+            Path::new("/library/Ray Gunn (2026)/Ray Gunn (2026).und.srt"),
+            Path::new("/library/Ray Gunn (2026)/Ray Gunn (2026).ES-3.srt"),
+        ]
+    );
+    assert!(resolve::subtitle_paths(output, &[]).is_empty());
 
     let vtt = fixture("thugtv-sub-es.vtt");
     let srt = fixture("thugtv-sub-es.srt");
@@ -1059,17 +1118,7 @@ async fn resolve_provider_errors_become_options_and_resolve_errors() {
             .is_some_and(|error| error.contains("IMDb"))
     );
     assert!(matches!(
-        resolve::resolve(
-            &client,
-            &movie,
-            None,
-            None,
-            Server::Falcon,
-            None,
-            None,
-            1080
-        )
-        .await,
+        resolve::resolve(&client, &movie, None, None, Server::Falcon, &[], &[], 1080).await,
         Err(JkError::NotFound(_))
     ));
 
@@ -1092,8 +1141,8 @@ async fn resolve_provider_errors_become_options_and_resolve_errors() {
             None,
             None,
             Server::Citadel,
-            None,
-            None,
+            &[],
+            &[],
             1080
         )
         .await,
