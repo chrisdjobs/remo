@@ -1,0 +1,16 @@
+WEBVTT
+Kind: captions
+Language: es
+
+NOTE comentario de prueba
+
+1
+00:00:01.000 --> 00:00:03.500 align:start position:0%
+Hola <b>mundo</b> <c.highlight>rojo</c>
+
+00:04.250 --> 00:06.000
+<v Narrador>Segunda línea &amp; más</v>
+
+7
+00:00:07.000 --> 00:00:09.000
+<i>Tercera</i> <00:00:07.500>línea

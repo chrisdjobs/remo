@@ -2,12 +2,15 @@
 
 use std::path::Path;
 
-use remo_lib::jkanime::{JkError, Site};
+use remo_lib::jkanime::{JkClient, JkError, Site};
 use remo_lib::thugtv::detail::{
-    MediaType, ThugtvRef, canonical_url, parse_movie, parse_season, parse_tv, parse_url,
+    MediaType, ThugtvInfo, ThugtvRef, canonical_url, parse_movie, parse_season, parse_tv, parse_url,
+};
+use remo_lib::thugtv::resolve::{
+    self, AudioOption, DownloadPlan, Server, ServerOptions, SubtitleOption,
 };
 use remo_lib::thugtv::search::{parse_search, search_url};
-use remo_lib::thugtv::{direct, falcon, hls, language_code, poka};
+use remo_lib::thugtv::{SubtitleTrack, direct, falcon, hls, language_code, poka};
 
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(
@@ -860,5 +863,240 @@ fn direct_masters_enrich_heights_and_languages() {
     assert!(matches!(
         direct::apply_master(&mut knight, "<html>not a playlist</html>"),
         Err(JkError::SiteChanged(_))
+    ));
+}
+
+// ------------------------------------------------------------------ resolve
+
+fn sample_info(media_type: MediaType, imdb_id: Option<&str>) -> ThugtvInfo {
+    ThugtvInfo {
+        tmdb_id: 940009,
+        media_type,
+        title: "Ray Gunn".into(),
+        year: Some(2026),
+        synopsis: String::new(),
+        poster: None,
+        backdrop: None,
+        rating: None,
+        duration: None,
+        genres: Vec::new(),
+        original_language: None,
+        imdb_id: imdb_id.map(str::to_string),
+        seasons: Vec::new(),
+    }
+}
+
+#[test]
+fn resolve_server_list_labels_and_serde() {
+    let slugs: Vec<&str> = Server::ALL.iter().map(|server| server.as_str()).collect();
+    assert_eq!(
+        slugs,
+        ["falcon", "citadel", "prime", "poka", "knight", "velvet"]
+    );
+    let labels: Vec<&str> = Server::ALL.iter().map(|server| server.label()).collect();
+    assert_eq!(
+        labels,
+        ["Falcon", "Citadel", "Prime", "Poka", "Knight", "Velvet"]
+    );
+    assert_eq!(Server::from_api(" Falcon "), Some(Server::Falcon));
+    assert_eq!(Server::from_api("POKA"), Some(Server::Poka));
+    assert_eq!(Server::from_api("moviebox"), None);
+    assert_eq!(Server::Knight.to_string(), "Knight");
+    assert_eq!(
+        serde_json::to_string(&Server::Citadel).unwrap(),
+        "\"citadel\""
+    );
+    assert_eq!(
+        serde_json::from_str::<Server>("\"velvet\"").unwrap(),
+        Server::Velvet
+    );
+
+    let options = ServerOptions {
+        server: Server::Falcon,
+        audios: vec![AudioOption {
+            lang: "es".into(),
+            label: "Español".into(),
+            heights: vec![1080, 720],
+        }],
+        subtitles: vec![SubtitleOption {
+            lang: "es".into(),
+            label: "Español".into(),
+        }],
+        error: None,
+    };
+    let json = serde_json::to_value(&options).unwrap();
+    assert_eq!(json["server"], "falcon");
+    assert_eq!(json["audios"][0]["heights"], serde_json::json!([1080, 720]));
+    assert_eq!(json["subtitles"][0]["label"], "Español");
+    assert!(json["error"].is_null());
+}
+
+#[test]
+fn resolve_format_selector_and_download_args() {
+    assert_eq!(
+        resolve::format_selector(Server::Falcon, 1080, Some("es")),
+        "bv*[height<=1080]+ba[language=es]"
+    );
+    assert_eq!(
+        resolve::format_selector(Server::Falcon, 480, Some("")),
+        "bv*[height<=480]+ba/b[height<=480]/b"
+    );
+    for server in [
+        Server::Citadel,
+        Server::Prime,
+        Server::Poka,
+        Server::Knight,
+        Server::Velvet,
+    ] {
+        assert_eq!(
+            resolve::format_selector(server, 720, Some("en")),
+            "bv*[height<=720]+ba/b[height<=720]/b"
+        );
+    }
+
+    let plan = DownloadPlan {
+        stream_url: "https://cdn.example/master.m3u8".into(),
+        referer: "https://thugtv.cc/movie/940009".into(),
+        format: "bv*[height<=1080]+ba[language=es]".into(),
+        subtitle: Some(SubtitleTrack {
+            lang: "es".into(),
+            label: "Español".into(),
+            url: "https://cdn.example/es.vtt".into(),
+        }),
+    };
+    let template = Path::new("/tmp/Ray Gunn (2026).%(ext)s");
+    let template_text = template.to_string_lossy().into_owned();
+    let args: Vec<String> = resolve::download_args(&plan, template, "progress")
+        .into_iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        args.windows(2)
+            .any(|w| w[0] == "--referer" && w[1] == plan.referer)
+    );
+    assert!(args.windows(2).any(|w| w[0] == "-f" && w[1] == plan.format));
+    assert!(
+        args.windows(2)
+            .any(|w| w[0] == "-o" && w[1] == template_text)
+    );
+    assert!(
+        args.windows(2)
+            .any(|w| w[0] == "--progress-template" && w[1] == "progress")
+    );
+    assert_eq!(
+        args.last().map(String::as_str),
+        Some(plan.stream_url.as_str())
+    );
+    assert!(args.contains(&"--merge-output-format".to_string()));
+
+    let local = DownloadPlan {
+        referer: String::new(),
+        ..plan
+    };
+    let args: Vec<String> = resolve::download_args(&local, template, "progress")
+        .into_iter()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    assert!(!args.iter().any(|arg| arg == "--referer"));
+    assert!(!args.iter().any(String::is_empty));
+}
+
+#[test]
+fn resolve_subtitle_path_and_vtt_to_srt() {
+    let output = Path::new("/library/Ray Gunn (2026)/Ray Gunn (2026).mp4");
+    assert_eq!(
+        resolve::subtitle_path(output, "es"),
+        Path::new("/library/Ray Gunn (2026)/Ray Gunn (2026).es.srt")
+    );
+    assert_eq!(
+        resolve::subtitle_path(output, "pt-BR"),
+        Path::new("/library/Ray Gunn (2026)/Ray Gunn (2026).pt-BR.srt")
+    );
+    assert_eq!(
+        resolve::subtitle_path(output, "../x y"),
+        Path::new("/library/Ray Gunn (2026)/Ray Gunn (2026).xy.srt")
+    );
+    assert_eq!(
+        resolve::subtitle_path(output, ""),
+        Path::new("/library/Ray Gunn (2026)/Ray Gunn (2026).und.srt")
+    );
+
+    let vtt = fixture("thugtv-sub-es.vtt");
+    let srt = fixture("thugtv-sub-es.srt");
+    assert_eq!(resolve::to_srt(&vtt), srt);
+    // Already-SRT input is returned unchanged.
+    assert_eq!(resolve::to_srt(&srt), srt);
+    // Short timestamps and CRLF line endings are normalized as well.
+    assert_eq!(
+        resolve::to_srt("WEBVTT\r\n\r\n00:01.500 --> 00:02.000\r\nHola\r\n"),
+        "1\n00:00:01,500 --> 00:00:02,000\nHola\n"
+    );
+    // Cue identifiers, notes and style blocks are skipped.
+    assert_eq!(
+        resolve::to_srt(
+            "WEBVTT\n\nSTYLE\n::cue { color: red }\n\nNOTE x\n\ncue-1\n00:00:01.000 --> 00:00:02.000\nTexto\n"
+        ),
+        "1\n00:00:01,000 --> 00:00:02,000\nTexto\n"
+    );
+}
+
+#[tokio::test]
+async fn resolve_provider_errors_become_options_and_resolve_errors() {
+    let client = JkClient::new();
+
+    // Falta IMDb: Falcon no puede buscar el embed y lo reporta como error del servidor.
+    let movie = sample_info(MediaType::Movie, None);
+    let options = resolve::options(&client, &movie, None, None, Server::Falcon)
+        .await
+        .unwrap();
+    assert_eq!(options.server, Server::Falcon);
+    assert!(options.audios.is_empty());
+    assert!(options.subtitles.is_empty());
+    assert!(
+        options
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("IMDb"))
+    );
+    assert!(matches!(
+        resolve::resolve(
+            &client,
+            &movie,
+            None,
+            None,
+            Server::Falcon,
+            None,
+            None,
+            1080
+        )
+        .await,
+        Err(JkError::NotFound(_))
+    ));
+
+    // Una serie necesita temporada y episodio antes de consultar al servidor.
+    let series = sample_info(MediaType::Tv, Some("tt0944947"));
+    for server in Server::ALL {
+        let options = resolve::options(&client, &series, None, None, server)
+            .await
+            .unwrap();
+        assert_eq!(options.server, server);
+        assert!(
+            options.error.is_some(),
+            "{server} sin temporada ni episodio"
+        );
+    }
+    assert!(matches!(
+        resolve::resolve(
+            &client,
+            &series,
+            None,
+            None,
+            Server::Citadel,
+            None,
+            None,
+            1080
+        )
+        .await,
+        Err(JkError::NotFound(_))
     ));
 }

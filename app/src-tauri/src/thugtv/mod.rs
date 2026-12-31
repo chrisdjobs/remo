@@ -8,6 +8,7 @@ pub mod direct;
 pub mod falcon;
 pub mod hls;
 pub mod poka;
+pub mod resolve;
 pub mod search;
 
 use crate::jkanime::{JkClient, JkError, Result};
