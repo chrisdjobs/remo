@@ -169,8 +169,6 @@ export type ThugtvServerOptions = {
   /** Mensaje del proveedor cuando no tiene copia; `null` si todo fue bien. */
   error: string | null;
 };
-/** Subtítulo elegido para una descarga; `null` descarga sin subtítulos. */
-export type ThugtvSubtitleChoice = ThugtvSubtitle | null;
 /** Servidores de ThugTV en el orden en que se muestran. */
 export const THUGTV_SERVERS: { id: ThugtvServer; name: string }[] = [
   { id: "falcon", name: "Falcon" },
@@ -345,8 +343,8 @@ export const api = {
     season: number;
     episodes: number[];
     server: ThugtvServer;
-    audio: string | null;
-    subtitle: ThugtvSubtitleChoice;
+    audios: string[];
+    subtitles: ThugtvSubtitle[];
     height: number;
   }) => invoke<number[]>("enqueue_thugtv_downloads", { args }),
   listDownloads: () => invoke<Job[]>("list_downloads"),

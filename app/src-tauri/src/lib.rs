@@ -291,17 +291,17 @@ struct ThugtvDownloadArgs {
     /// Episodios a descargar; en películas es `[1]`.
     episodes: Vec<u32>,
     server: thugtv::resolve::Server,
-    /// Etiqueta o código del audio elegido.
+    /// Etiquetas o códigos de los audios elegidos; el primero se combina con el vídeo.
     #[serde(default)]
-    audio: Option<String>,
-    /// Subtítulo elegido; `None` descarga sin subtítulo.
+    audios: Vec<String>,
+    /// Subtítulos elegidos; vacío descarga sin subtítulos.
     #[serde(default)]
-    subtitle: Option<thugtv::resolve::SubtitleOption>,
+    subtitles: Vec<thugtv::resolve::SubtitleOption>,
     /// Altura máxima elegida.
     height: u32,
 }
 
-/// Encola películas o episodios de ThugTV con el servidor, audio, subtítulo y calidad elegidos.
+/// Encola películas o episodios de ThugTV con el servidor, audios, subtítulos y calidad elegidos.
 #[tauri::command]
 fn enqueue_thugtv_downloads(
     app: AppHandle,
@@ -340,8 +340,8 @@ fn enqueue_thugtv_downloads(
             thugtv: download::ThugtvJob {
                 url: args.url.clone(),
                 server: args.server,
-                audios: args.audio.iter().cloned().collect(),
-                subtitles: args.subtitle.iter().cloned().collect(),
+                audios: args.audios.clone(),
+                subtitles: args.subtitles.clone(),
                 height: args.height,
             },
         })

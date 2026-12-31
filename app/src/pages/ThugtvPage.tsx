@@ -58,6 +58,14 @@ const useStyles = makeStyles({
   done: { color: tokens.colorPaletteGreenForeground1, display: "inline-flex", alignItems: "center", gap: tokens.spacingHorizontalXS },
   error: { color: tokens.colorPaletteRedForeground1 },
   warning: { color: tokens.colorPaletteDarkOrangeForeground1 },
+  checks: {
+    display: "flex",
+    flexDirection: "column",
+    gap: tokens.spacingVerticalXXS,
+    minWidth: "190px",
+    maxHeight: "180px",
+    overflowY: "auto",
+  },
 });
 
 type OptionsEntry =
@@ -122,8 +130,9 @@ export default function ThugtvPage({ result, jobs, onBack, onQueued }: Props) {
   const [entries, setEntries] = useState<Partial<Record<ThugtvServer, OptionsEntry>>>({});
   const cacheRef = useRef<Record<string, ThugtvServerOptions>>({});
   const [retry, setRetry] = useState(0);
-  const [audioKey, setAudioKey] = useState<string | null>(null);
-  const [subtitleKey, setSubtitleKey] = useState<string | null>(null);
+  // `null` significa «aún sin tocar»: se marca el audio por defecto.
+  const [audioKeys, setAudioKeys] = useState<Set<string> | null>(null);
+  const [subtitleKeys, setSubtitleKeys] = useState<Set<string>>(new Set());
   const [height, setHeight] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   // Series: temporada elegida, episodios cargados, episodio cuyas opciones se consultan
@@ -147,8 +156,8 @@ export default function ThugtvPage({ result, jobs, onBack, onQueued }: Props) {
     setServer("falcon");
     setEntries({});
     cacheRef.current = {};
-    setAudioKey(null);
-    setSubtitleKey(null);
+    setAudioKeys(null);
+    setSubtitleKeys(new Set());
     setHeight(null);
     setActionError(null);
     setSeason(1);
@@ -207,10 +216,10 @@ export default function ThugtvPage({ result, jobs, onBack, onQueued }: Props) {
     };
   }, [info, season, episodeRetry, result.url]);
 
-  // Al cambiar de servidor se eligen de nuevo audio, subtítulo y calidad por defecto.
+  // Al cambiar de servidor se eligen de nuevo audio, subtítulos y calidad por defecto.
   useEffect(() => {
-    setAudioKey(null);
-    setSubtitleKey(null);
+    setAudioKeys(null);
+    setSubtitleKeys(new Set());
     setHeight(null);
     setActionError(null);
   }, [server]);
@@ -220,8 +229,8 @@ export default function ThugtvPage({ result, jobs, onBack, onQueued }: Props) {
     if (!info || info.media_type !== "tv") return;
     setEntries({});
     cacheRef.current = {};
-    setAudioKey(null);
-    setSubtitleKey(null);
+    setAudioKeys(null);
+    setSubtitleKeys(new Set());
     setHeight(null);
     setActionError(null);
   }, [info, season, optionEpisode]);
@@ -293,12 +302,14 @@ export default function ThugtvPage({ result, jobs, onBack, onQueued }: Props) {
   const serverReady = entry?.state === "ready" && entry.options.error == null ? entry.options : null;
   const audios = serverReady?.audios ?? [];
   const subtitles = serverReady?.subtitles ?? [];
-  const audio =
-    audios.find((a) => audioKeyOf(a) === audioKey) ?? defaultAudio(audios, info.original_language);
-  const activeAudioKey = audio ? audioKeyOf(audio) : null;
-  const heights = audio ? [...audio.heights].sort((a, b) => b - a) : [];
+  const defaultAudioOption = defaultAudio(audios, info.original_language);
+  const defaultAudioKey = defaultAudioOption ? audioKeyOf(defaultAudioOption) : null;
+  const selectedAudioKeys: Set<string> =
+    audioKeys ?? new Set<string>(defaultAudioKey ? [defaultAudioKey] : []);
+  const selectedAudios = audios.filter((a) => selectedAudioKeys.has(audioKeyOf(a)));
+  const heights = [...new Set(selectedAudios.flatMap((a) => a.heights))].sort((a, b) => b - a);
   const chosenHeight = height != null && heights.includes(height) ? height : (heights[0] ?? null);
-  const chosenSubtitle = subtitles.find((s) => subtitleKeyOf(s) === subtitleKey) ?? null;
+  const chosenSubtitles = subtitles.filter((s) => subtitleKeys.has(subtitleKeyOf(s)));
 
   const urlMatches = (j: Job) =>
     j.thugtv != null && (j.anime_url === result.url || j.thugtv.url === result.url);
@@ -329,7 +340,7 @@ export default function ThugtvPage({ result, jobs, onBack, onQueued }: Props) {
     onDisk.size > 0 ||
     seriesJobs.some((j) => j.status.state === "done" || j.status.state === "skipped");
 
-  const optionsReady = serverReady != null && audio != null && chosenHeight != null;
+  const optionsReady = serverReady != null && selectedAudios.length > 0 && chosenHeight != null;
   const canMovieDownload =
     isMovie && optionsReady && !queued && doneJob == null;
   const canSeriesDownload = isSeries && optionsReady && optionEpisode != null;
@@ -346,7 +357,7 @@ export default function ThugtvPage({ result, jobs, onBack, onQueued }: Props) {
   };
 
   async function downloadMovie() {
-    if (!info || !audio || chosenHeight == null) return;
+    if (!info || selectedAudios.length === 0 || chosenHeight == null) return;
     setActionError(null);
     try {
       await api.enqueueThugtvDownloads({
@@ -358,8 +369,8 @@ export default function ThugtvPage({ result, jobs, onBack, onQueued }: Props) {
         season: 1,
         episodes: [1],
         server,
-        audio: audio.label,
-        subtitle: chosenSubtitle,
+        audios: selectedAudios.map((a) => a.label),
+        subtitles: chosenSubtitles,
         height: chosenHeight,
       });
       onQueued();
@@ -369,7 +380,7 @@ export default function ThugtvPage({ result, jobs, onBack, onQueued }: Props) {
   }
 
   async function downloadEpisodes(list: number[]) {
-    if (!info || list.length === 0 || !audio || chosenHeight == null) return;
+    if (!info || list.length === 0 || selectedAudios.length === 0 || chosenHeight == null) return;
     setActionError(null);
     try {
       await api.enqueueThugtvDownloads({
@@ -381,8 +392,8 @@ export default function ThugtvPage({ result, jobs, onBack, onQueued }: Props) {
         season,
         episodes: list,
         server,
-        audio: audio.label,
-        subtitle: chosenSubtitle,
+        audios: selectedAudios.map((a) => a.label),
+        subtitles: chosenSubtitles,
         height: chosenHeight,
       });
       setSelected(new Set());
@@ -405,6 +416,24 @@ export default function ThugtvPage({ result, jobs, onBack, onQueued }: Props) {
     if (on) s.add(n);
     else s.delete(n);
     setSelected(s);
+  };
+
+  const toggleAudio = (key: string, on: boolean) => {
+    setAudioKeys((prev) => {
+      const next = new Set(prev ?? selectedAudioKeys);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  };
+
+  const toggleSubtitle = (key: string, on: boolean) => {
+    setSubtitleKeys((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(key);
+      else next.delete(key);
+      return next;
+    });
   };
 
   return (
@@ -528,45 +557,48 @@ export default function ThugtvPage({ result, jobs, onBack, onQueued }: Props) {
 
           {serverReady && (
             <div className={styles.actions}>
-              <Field label="Audio">
-                <Dropdown
-                  style={{ minWidth: "190px" }}
-                  disabled={audios.length === 0}
-                  value={audio?.label ?? "—"}
-                  selectedOptions={activeAudioKey ? [activeAudioKey] : []}
-                  onOptionSelect={(_, d) => {
-                    setAudioKey(d.optionValue ?? null);
-                    setHeight(null);
-                  }}
-                >
-                  {audios.map((a) => (
-                    <Option key={audioKeyOf(a)} value={audioKeyOf(a)} text={a.label}>
-                      {a.label}
-                    </Option>
-                  ))}
-                </Dropdown>
-              </Field>
+              {audios.length > 0 && (
+                <Field label="Audio">
+                  <div className={styles.checks}>
+                    {audios.map((a) => {
+                      const key = audioKeyOf(a);
+                      return (
+                        <Checkbox
+                          key={key}
+                          label={a.label}
+                          checked={selectedAudioKeys.has(key)}
+                          onChange={(_, d) => toggleAudio(key, !!d.checked)}
+                        />
+                      );
+                    })}
+                  </div>
+                </Field>
+              )}
               <Field label="Subtítulos">
-                <Dropdown
-                  style={{ minWidth: "190px" }}
-                  value={chosenSubtitle?.label ?? "Ninguno"}
-                  selectedOptions={[chosenSubtitle ? subtitleKeyOf(chosenSubtitle) : ""]}
-                  onOptionSelect={(_, d) => setSubtitleKey(d.optionValue ? d.optionValue : null)}
-                >
-                  <Option value="" text="Ninguno">
-                    Ninguno
-                  </Option>
-                  {subtitles.map((s) => (
-                    <Option key={subtitleKeyOf(s)} value={subtitleKeyOf(s)} text={s.label}>
-                      {s.label}
-                    </Option>
-                  ))}
-                </Dropdown>
+                {subtitles.length > 0 ? (
+                  <div className={styles.checks}>
+                    {subtitles.map((s) => {
+                      const key = subtitleKeyOf(s);
+                      return (
+                        <Checkbox
+                          key={key}
+                          label={s.label}
+                          checked={subtitleKeys.has(key)}
+                          onChange={(_, d) => toggleSubtitle(key, !!d.checked)}
+                        />
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <Text size={200} className={styles.hint}>
+                    No hay subtítulos disponibles.
+                  </Text>
+                )}
               </Field>
               <Field label="Calidad">
                 <Dropdown
                   style={{ minWidth: "110px" }}
-                  disabled={!audio || heights.length === 0}
+                  disabled={selectedAudios.length === 0 || heights.length === 0}
                   value={chosenHeight != null ? `${chosenHeight}p` : "—"}
                   selectedOptions={chosenHeight != null ? [String(chosenHeight)] : []}
                   onOptionSelect={(_, d) => d.optionValue && setHeight(Number(d.optionValue))}
@@ -583,6 +615,11 @@ export default function ThugtvPage({ result, jobs, onBack, onQueued }: Props) {
           {serverReady && audios.length === 0 && (
             <MessageBar intent="warning">
               <MessageBarBody>{thugtvServerName(server)} no ofrece pistas de audio.</MessageBarBody>
+            </MessageBar>
+          )}
+          {serverReady && audios.length > 0 && selectedAudios.length === 0 && (
+            <MessageBar intent="warning">
+              <MessageBarBody>Selecciona al menos un audio para poder descargar.</MessageBarBody>
             </MessageBar>
           )}
 
