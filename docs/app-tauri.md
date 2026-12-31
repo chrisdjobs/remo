@@ -10,8 +10,9 @@ Después se añadieron **YouTube** (vídeos y listas en MP4 o solo audio, con el
 se resuelven en cada intento y las calidades salen del máster HLS; Byse —un servicio externo, no una
 opción oficial— y los enlaces Megaup/1fichier se descargan en una ventana integrada de Remo, y Content
 se muestra como no disponible) y **ThugTV** (películas y series desde la API JSON de TMDB del sitio:
-Falcon, Citadel, Prime, Poka, Knight y Velvet; el vídeo se resuelve en cada intento y el subtítulo
-elegido se guarda como `.srt`), cada una con su biblioteca.
+Falcon, Citadel, Prime, Poka, Knight y Velvet; el vídeo se resuelve en cada intento, se pueden elegir
+varias pistas de audio —unidas en un solo MP4— y varios subtítulos, que se guardan como `.srt`), cada
+una con su biblioteca.
 
 ## Objetivo
 
@@ -103,7 +104,7 @@ remo/
 4. **Ajustes**: carpeta de descargas, descargas simultáneas, reproductor (mpv externo o integrado), idioma y comprobación de actualizaciones.
 5. **Película (PelisForte)**: póster, idioma, opción (servidor) y calidad real; Vidara y Okhd van a la cola con la opción resuelta en cada intento. Byse (marcado como servicio externo, no oficial) y los enlaces de la tabla (Megaup, 1fichier…) se descargan en una ventana integrada de Remo: la página pide allí su verificación y cuenta atrás, y lo descargado se guarda en la biblioteca. La tabla de enlaces conserva el botón «Abrir» en el navegador. Esa ventana no tiene permisos de la interfaz y se cierra sin pasar por la bandeja.
 6. **YouTube**: vídeo o lista, MP4 (hasta una altura) o solo audio (MP3/M4A).
-7. **ThugTV (película o serie)**: póster, géneros, sinopsis, nota y duración; selector de servidor (Falcon por defecto) con el estado de cada uno, audio, subtítulos y calidad ofrecidos por el servidor para el episodio elegido. En series hay selector de temporada (sin especiales), lista de episodios con marcas de los ya descargados y selección para descargar toda la temporada o episodios sueltos. Cada episodio se resuelve por separado en su descarga; si un servidor falla, su mensaje se muestra sin ocultar los demás.
+7. **ThugTV (película o serie)**: póster, géneros, sinopsis, nota y duración; selector de servidor (Falcon por defecto) con el estado de cada uno, y listas de checkboxes para elegir uno o varios audios y subtítulos, más la calidad (desplegable único) ofrecidos por el servidor para el episodio elegido. Por defecto se marca el audio original (o el que lo indique, si no el español y si no el primero) y ningún subtítulo; si no queda ningún audio marcado se avisa y se deshabilita la descarga. Las calidades disponibles son la unión descendente de las alturas de los audios marcados, conservando la elegida si sigue existiendo. En series hay selector de temporada (sin especiales), lista de episodios con marcas de los ya descargados y selección para descargar toda la temporada o episodios sueltos. Cada episodio se resuelve por separado en su descarga; si un servidor falla, su mensaje se muestra sin ocultar los demás. Las selecciones se reinician al cambiar de servidor, temporada o episodio.
 
 Mensajes de error claros con el mismo criterio que el script v1.5:
 "jkanime no responde" frente a "la web cambió, actualiza la app".
@@ -119,15 +120,34 @@ Mensajes de error claros con el mismo criterio que el script v1.5:
   «entrega no disponible» o «error del proveedor» se muestran como mensaje del servidor, no como caída
   de red.
 - La URL de vídeo se resuelve de nuevo en cada intento de descarga (y para cada episodio), porque las
-  fichas y tickets caducan. La descarga usa `yt-dlp` (con `--referer` cuando el servidor lo necesita) y,
-  si se eligió subtítulo, lo convierte a SRT y lo guarda junto al vídeo (`<archivo>.<lang>.srt`).
+  fichas y tickets caducan. La descarga usa `yt-dlp` (con `--referer` cuando el servidor lo necesita).
+- Si se eligen varios audios, el primero (en el orden del servidor) se descarga con el vídeo y los
+  demás solo como audio en `<datos de la app>/tmp/thugtv-<id>/` (`primary.%(ext)s`, `audio-1.%(ext)s`…).
+  Las etapas ya completas se reutilizan al reintentar o reanudar; al terminar se unen con
+  `ffmpeg -c copy` en `<archivo>.mp4.part` y solo entonces se renombra al MP4 final, con metadatos
+  `language` (ISO 639-2/T: `spa`, `eng`…) y `title` por pista. El progreso de yt-dlp se escala entre
+  las etapas (1 + audios extra) y la carpeta temporal se borra al completar el trabajo. Si falta
+  ffmpeg o falla la unión, el fallo es permanente y se borra el `.mp4.part`.
+- Los subtítulos elegidos se convierten a SRT y se guardan junto al vídeo
+  (`<archivo>.<lang>.srt`); si dos comparten idioma se añaden sufijos (`-2`, `-3`…).
+- Las colas antiguas con `audio` / `subtitle` sueltos (o `null`) se cargan y se guardan ya como
+  `audios` / `subtitles`; `enqueue_thugtv_downloads` recibe ambas listas.
+- `tools::ffmpeg()` localiza ffmpeg con el mismo `locate` que `ffprobe` (copia gestionada de la app o
+  binario del sistema) y se usa para unir las pistas.
 - Películas: `<biblioteca>/<Título (Año)>/<Título (Año)>.mp4`; series: formato Jellyfin
   `<biblioteca>/<Serie>/Season NN/<Serie> - SxxEyy.mp4` o simple `<biblioteca>/<Serie>/<Serie> - NN.mp4`.
 - Riesgos conocidos: Citadel/Poka pueden devolver 403 en sus hosts y Velvet «Invalid playback ticket»;
   Prime, Knight y Poka no están probados de extremo a extremo; Knight anuncia SAMPLE-AES en su máster;
-  no se automatizan captchas. Ante un 404 o HTML inesperado se devuelve `SiteChanged`.
+  no se automatizan captchas. Ante un 404 o HTML inesperado se devuelve `SiteChanged`. En Falcon, dos
+  pistas con el mismo código de idioma no se distinguen con `ba[language=xx]` (podría bajarse la misma
+  dos veces); en proveedores directos sin rendición solo-audio, `ba/b` puede bajar también vídeo para
+  un audio extra (la unión usa solo su pista de audio); la unión con `-c copy` exige códecs compatibles
+  con MP4 (normalmente AAC) y falla de forma permanente si no lo son. Tras un cierre brusco pueden
+  quedar carpetas huérfanas en `tmp/` (inofensivas).
 - Tests sin red en `src-tauri/tests/thugtv.rs` y `downloads.rs` con fixtures guardadas
-  (`tests/fixtures/thugtv-*.json/html/m3u8/vtt/srt`).
+  (`tests/fixtures/thugtv-*.json/html/m3u8/vtt/srt`), más pruebas puras de `audio_language_tag`,
+  `audio_only_download_args`, `merge_audio_args`, `subtitle_paths` y `staged_file`, y de migración de
+  colas antiguas.
 
 ## Reproducción
 
