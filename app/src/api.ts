@@ -227,7 +227,14 @@ export const toolsMissing = (t: ToolsStatus) =>
 export type JobStatus =
   | { state: "queued" }
   | { state: "resolving" }
-  | { state: "downloading"; percent: number | null; speed: number | null; eta: number | null }
+  | {
+      state: "downloading";
+      percent: number | null;
+      speed: number | null;
+      eta: number | null;
+      /** Tamaño total en bytes, si se conoce (en HLS suele ser una estimación). */
+      size: number | null;
+    }
   | { state: "paused" }
   | { state: "waiting"; attempt: number; retry_at: number; message: string }
   | { state: "done" }
@@ -379,6 +386,18 @@ export function formatSpeed(bps: number | null): string {
     i++;
   }
   return `${v.toFixed(v < 10 ? 1 : 0)} ${units[i]}`;
+}
+
+export function formatSize(bytes: number | null): string {
+  if (!bytes || bytes <= 0) return "";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let v = bytes;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v.toFixed(i > 0 && v < 10 ? 1 : 0)} ${units[i]}`;
 }
 
 export function formatEta(s: number | null): string {
