@@ -92,6 +92,9 @@ async fn search(
     if source == Site::Pelisforte {
         return pelisforte::search::search(&client, &query, page.unwrap_or(1)).await;
     }
+    if source == Site::Thugtv {
+        return thugtv::search::search(&client, &query, page.unwrap_or(1)).await;
+    }
     jkanime::search::search(&client, source, &query, page.unwrap_or(1)).await
 }
 
@@ -226,6 +229,124 @@ fn enqueue_pelis_web_download(
         },
     };
     downloads.enqueue_pelis_web(&app, &library_dir, layout, vec![request])
+}
+
+// ------------------------------------------------------------------ thugtv
+
+/// Ficha de una película o serie de ThugTV (datos de TMDB y temporadas).
+#[tauri::command]
+async fn thugtv_info(
+    client: State<'_, JkClient>,
+    url: String,
+) -> Result<thugtv::detail::ThugtvInfo, JkError> {
+    thugtv::detail::fetch_info(&client, &url).await
+}
+
+/// Episodios de una temporada de ThugTV.
+#[tauri::command]
+async fn thugtv_season(
+    client: State<'_, JkClient>,
+    url: String,
+    season: u32,
+) -> Result<Vec<thugtv::detail::ThugtvEpisode>, JkError> {
+    thugtv::detail::fetch_season(&client, &url, season.max(1)).await
+}
+
+/// Pistas de audio y subtítulos de un servidor de ThugTV para una película o episodio.
+#[tauri::command]
+async fn thugtv_options(
+    client: State<'_, JkClient>,
+    url: String,
+    season: Option<u32>,
+    episode: Option<u32>,
+    server: thugtv::resolve::Server,
+) -> Result<thugtv::resolve::ServerOptions, JkError> {
+    let info = thugtv::detail::fetch_info(&client, &url).await?;
+    thugtv::resolve::options(
+        &client,
+        &info,
+        season.map(|season| season.max(1)),
+        episode.map(|episode| episode.max(1)),
+        server,
+    )
+    .await
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ThugtvDownloadArgs {
+    /// URL canónica de la película o serie.
+    url: String,
+    /// Título de la película o serie, sin el año.
+    title: String,
+    #[serde(default)]
+    year: Option<u32>,
+    #[serde(default)]
+    image: Option<String>,
+    /// `true` para películas; `false` para series.
+    is_movie: bool,
+    /// Temporada de la serie (en películas se ignora).
+    #[serde(default)]
+    season: u32,
+    /// Episodios a descargar; en películas es `[1]`.
+    episodes: Vec<u32>,
+    server: thugtv::resolve::Server,
+    /// Etiqueta o código del audio elegido.
+    #[serde(default)]
+    audio: Option<String>,
+    /// Subtítulo elegido; `None` descarga sin subtítulo.
+    #[serde(default)]
+    subtitle: Option<thugtv::resolve::SubtitleOption>,
+    /// Altura máxima elegida.
+    height: u32,
+}
+
+/// Encola películas o episodios de ThugTV con el servidor, audio, subtítulo y calidad elegidos.
+#[tauri::command]
+fn enqueue_thugtv_downloads(
+    app: AppHandle,
+    downloads: State<'_, DownloadManager>,
+    settings: State<'_, SettingsState>,
+    index: State<'_, Arc<catalog::Index>>,
+    args: ThugtvDownloadArgs,
+) -> Vec<u64> {
+    let name = if args.is_movie {
+        library::movie_name(&args.title, args.year)
+    } else {
+        library::sanitize_filename(&args.title)
+    };
+    index.record(catalog::IndexEntry {
+        source: Site::Thugtv,
+        folder: name.clone(),
+        title: args.title.clone(),
+        url: args.url.clone(),
+        image: args.image.clone(),
+    });
+    let (library_dir, layout) = settings.settings.lock().unwrap().library(Site::Thugtv);
+    let season = args.season.max(1);
+    let episodes = if args.is_movie && args.episodes.is_empty() {
+        vec![1]
+    } else {
+        args.episodes
+    };
+    let requests = episodes
+        .into_iter()
+        .map(|episode| download::ThugtvRequest {
+            name: name.clone(),
+            url: args.url.clone(),
+            is_movie: args.is_movie,
+            season,
+            episode: episode.max(1),
+            thugtv: download::ThugtvJob {
+                url: args.url.clone(),
+                server: args.server,
+                audio: args.audio.clone(),
+                subtitle: args.subtitle.clone(),
+                height: args.height,
+            },
+        })
+        .collect();
+    downloads.enqueue_thugtv(&app, &library_dir, layout, requests)
 }
 
 // ------------------------------------------------------------------ youtube
@@ -512,6 +633,7 @@ async fn resolve_library_anime(
             for (i, q) in catalog::search_queries(&query).iter().enumerate() {
                 let mut results = match source {
                     Site::Pelisforte => pelisforte::search::search(&client, q, 1).await?,
+                    Site::Thugtv => thugtv::search::search(&client, q, 1).await?,
                     _ => jkanime::search::search(&client, source, q, 1).await?,
                 };
                 let exact = results
@@ -536,6 +658,10 @@ async fn resolve_library_anime(
         Site::Pelisforte => {
             let movie = pelisforte::movie::fetch_movie(&client, &url).await?;
             (movie.title, movie.image)
+        }
+        Site::Thugtv => {
+            let info = thugtv::detail::fetch_info(&client, &url).await?;
+            (info.title, info.poster)
         }
         _ => {
             let html = client.get_text(&url, None).await?;
@@ -731,6 +857,10 @@ pub fn run() {
             pelis_option,
             enqueue_pelis_downloads,
             enqueue_pelis_web_download,
+            thugtv_info,
+            thugtv_season,
+            thugtv_options,
+            enqueue_thugtv_downloads,
             youtube_info,
             enqueue_youtube_downloads,
             youtube_items_on_disk,

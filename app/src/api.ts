@@ -116,6 +116,67 @@ export type PelisWebJob = {
   kind: PelisWebKind;
 };
 
+/** Tipo de título en ThugTV (TMDB). */
+export type ThugtvMediaType = "movie" | "tv";
+/** Temporada de una serie de ThugTV (sin especiales). */
+export type ThugtvSeason = {
+  season_number: number;
+  name: string;
+  episode_count: number;
+  air_date: string | null;
+};
+/** Episodio de una temporada de ThugTV. */
+export type ThugtvEpisode = {
+  episode_number: number;
+  title: string;
+  overview: string;
+  air_date: string | null;
+  runtime: number | null;
+  image: string | null;
+  rating: number | null;
+};
+/** Ficha de una película o serie de ThugTV. */
+export type ThugtvInfo = {
+  tmdb_id: number;
+  media_type: ThugtvMediaType;
+  title: string;
+  year: number | null;
+  synopsis: string;
+  poster: string | null;
+  backdrop: string | null;
+  rating: number | null;
+  /** Minutos de duración (media por episodio en series). */
+  duration: number | null;
+  genres: string[];
+  original_language: string | null;
+  imdb_id: string | null;
+  seasons: ThugtvSeason[];
+};
+/** Servidores de ThugTV (Falcon y el resto de proveedores directos). */
+export type ThugtvServer = "falcon" | "citadel" | "prime" | "poka" | "knight" | "velvet";
+/** Pista de audio de un servidor y las calidades disponibles para ella. */
+export type ThugtvAudio = { lang: string; label: string; heights: number[] };
+/** Subtítulo de un servidor. */
+export type ThugtvSubtitle = { lang: string; label: string };
+/** Lo que ofrece un servidor para una película o episodio. */
+export type ThugtvServerOptions = {
+  server: ThugtvServer;
+  audios: ThugtvAudio[];
+  subtitles: ThugtvSubtitle[];
+  /** Mensaje del proveedor cuando no tiene copia; `null` si todo fue bien. */
+  error: string | null;
+};
+/** Subtítulo elegido para una descarga; `null` descarga sin subtítulos. */
+export type ThugtvSubtitleChoice = ThugtvSubtitle | null;
+/** Datos de una descarga de ThugTV: la fuente se vuelve a resolver en cada intento. */
+export type ThugtvJob = {
+  url: string;
+  server: ThugtvServer;
+  audio: string | null;
+  subtitle: ThugtvSubtitleChoice;
+  height: number;
+};
+
 /** Sitios activos en los ajustes (jkanime siempre lo está; YouTube y PelisForte por defecto). */
 export const enabledSites = (s: Settings | null): Site[] =>
   SITES.filter((x) =>
@@ -179,6 +240,8 @@ export type Job = {
   pelis?: PelisJob | null;
   /** PelisForte: descarga en la ventana integrada (Byse o enlace externo). */
   pelis_web?: PelisWebJob | null;
+  /** ThugTV: servidor, audio, subtítulo y calidad elegidos. */
+  thugtv?: ThugtvJob | null;
 };
 
 // Error del scraper tal como lo serializa Rust (JkError)
@@ -249,6 +312,28 @@ export const api = {
     quality: string | null;
     kind: PelisWebKind;
   }) => invoke<number[]>("enqueue_pelis_web_download", { args }),
+  thugtvInfo: (url: string) => invoke<ThugtvInfo>("thugtv_info", { url }),
+  thugtvSeason: (url: string, season: number) =>
+    invoke<ThugtvEpisode[]>("thugtv_season", { url, season }),
+  thugtvOptions: (
+    url: string,
+    season: number | null,
+    episode: number | null,
+    server: ThugtvServer,
+  ) => invoke<ThugtvServerOptions>("thugtv_options", { url, season, episode, server }),
+  enqueueThugtvDownloads: (args: {
+    url: string;
+    title: string;
+    year: number | null;
+    image: string | null;
+    isMovie: boolean;
+    season: number;
+    episodes: number[];
+    server: ThugtvServer;
+    audio: string | null;
+    subtitle: ThugtvSubtitleChoice;
+    height: number;
+  }) => invoke<number[]>("enqueue_thugtv_downloads", { args }),
   listDownloads: () => invoke<Job[]>("list_downloads"),
   cancelDownload: (id: number) => invoke<void>("cancel_download", { id }),
   pauseDownload: (id: number) => invoke<void>("pause_download", { id }),
