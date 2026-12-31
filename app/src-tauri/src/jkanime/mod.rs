@@ -29,14 +29,17 @@ pub enum Site {
     Youtube,
     /// PelisForte (películas); activo por defecto.
     Pelisforte,
+    /// ThugTV (películas y series).
+    Thugtv,
 }
 
 impl Site {
-    pub const ALL: [Site; 4] = [
+    pub const ALL: [Site; 5] = [
         Site::Jkanime,
         Site::Hentaijk,
         Site::Youtube,
         Site::Pelisforte,
+        Site::Thugtv,
     ];
 
     pub fn base_url(self) -> &'static str {
@@ -45,6 +48,7 @@ impl Site {
             Site::Hentaijk => "https://hentaijk.com",
             Site::Youtube => "https://www.youtube.com",
             Site::Pelisforte => "https://www2.pelisforte.se",
+            Site::Thugtv => "https://thugtv.cc",
         }
     }
 
@@ -71,6 +75,9 @@ impl Site {
         // PelisForte usa subdominios (www2, www…): vale cualquier host del dominio
         if host == "pelisforte.se" || host.ends_with(".pelisforte.se") {
             return Some(Site::Pelisforte);
+        }
+        if matches!(host, "thugtv.cc" | "thugtv.st") {
+            return Some(Site::Thugtv);
         }
         Site::ALL
             .into_iter()

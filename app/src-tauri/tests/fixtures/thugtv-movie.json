@@ -1,0 +1,31 @@
+{
+  "adult": false,
+  "backdrop_path": "/16Ofd22lSAlOxnKPffIuJiUrBm.jpg",
+  "genres": [
+    {
+      "id": 16,
+      "name": "Animation"
+    },
+    {
+      "id": 878,
+      "name": "Science Fiction"
+    },
+    {
+      "id": 80,
+      "name": "Crime"
+    },
+    {
+      "id": 9648,
+      "name": "Mystery"
+    }
+  ],
+  "id": 940009,
+  "imdb_id": "tt18270542",
+  "original_language": "en",
+  "overview": "In Metropia, a gigantic city in an alternate future as seen from 1939, private eye Raymond Gunn is drawn into a case involving aliens, murder and a multimedia star named Venus Nova.",
+  "poster_path": "/rpP29aOKpHy1FhX8OZQdUICEs2j.jpg",
+  "release_date": "2026-12-02",
+  "runtime": 120,
+  "title": "Ray Gunn",
+  "vote_average": 7.858
+}

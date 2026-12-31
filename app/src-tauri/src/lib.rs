@@ -4,6 +4,7 @@ pub mod jkanime;
 pub mod library;
 pub mod pelisforte;
 pub mod settings;
+pub mod thugtv;
 pub mod tools;
 mod tray;
 mod webdl;

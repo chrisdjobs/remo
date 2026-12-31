@@ -1,0 +1,49 @@
+[
+  {
+    "adult": false,
+    "backdrop_path": "/16Ofd22lSAlOxnKPffIuJiUrBm.jpg",
+    "genre_ids": [
+      16,
+      878,
+      80,
+      9648
+    ],
+    "id": 940009,
+    "title": "Ray Gunn",
+    "original_language": "en",
+    "original_title": "Ray Gunn",
+    "overview": "In Metropia, a gigantic city in an alternate future as seen from 1939, private eye Raymond Gunn is drawn into a case involving aliens, murder and a multimedia star named Venus Nova.",
+    "popularity": 129.195,
+    "poster_path": "/rpP29aOKpHy1FhX8OZQdUICEs2j.jpg",
+    "release_date": "2026-12-02",
+    "softcore": false,
+    "video": false,
+    "vote_average": 7.848,
+    "vote_count": 549,
+    "media_type": "movie"
+  },
+  {
+    "adult": false,
+    "backdrop_path": "/zZqpAXxVSBtxV9qPBcscfXBcL2w.jpg",
+    "genre_ids": [
+      10765,
+      18,
+      10759
+    ],
+    "id": 1399,
+    "name": "Game of Thrones",
+    "original_language": "en",
+    "original_name": "Game of Thrones",
+    "overview": "Seven noble families fight for control of the mythical land of Westeros. Friction between the houses leads to full-scale war. All while a very ancient evil awakens in the farthest north. Amidst the war, a neglected military order of misfits, the Night's Watch, is all that stands between the realms of men and icy horrors beyond.",
+    "popularity": 169.182,
+    "poster_path": "/1XS1oqL89opfnbLl8WnZY1O1uJx.jpg",
+    "first_air_date": "2011-04-17",
+    "softcore": false,
+    "vote_average": 8.477,
+    "vote_count": 28464,
+    "media_type": "tv",
+    "origin_country": [
+      "US"
+    ]
+  }
+]
