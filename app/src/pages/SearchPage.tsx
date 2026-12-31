@@ -139,7 +139,9 @@ export default function SearchPage({ sources, request, onOpen }: Props) {
               ? "Buscar en YouTube o pegar un enlace…"
               : source === "pelisforte"
                 ? "Título de la película…"
-                : "Nombre del anime…"
+                : source === "thugtv"
+                  ? "Película o serie…"
+                  : "Nombre del anime…"
           }
           value={query}
           onChange={(_, d) => setQuery(d.value)}

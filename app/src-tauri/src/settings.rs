@@ -121,6 +121,19 @@ impl Settings {
                     .unwrap_or_else(|| jk_dir.join("Peliculas")),
                 jellyfin_layout: false,
             });
+
+        // ThugTV: activo por defecto, en su carpeta hermana "ThugTV" y con formato
+        // Jellyfin para las series (las películas siempre van en su propia carpeta).
+        self.sources
+            .entry(Site::Thugtv)
+            .or_insert_with(|| SourceSettings {
+                enabled: true,
+                library_dir: jk_dir
+                    .parent()
+                    .map(|p| p.join("ThugTV"))
+                    .unwrap_or_else(|| jk_dir.join("ThugTV")),
+                jellyfin_layout: true,
+            });
         self
     }
 

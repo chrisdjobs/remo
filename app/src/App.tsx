@@ -31,6 +31,7 @@ import SettingsPage from "./pages/SettingsPage";
 import LibraryPage from "./pages/LibraryPage";
 import YoutubePage from "./pages/YoutubePage";
 import PelisPage from "./pages/PelisPage";
+import ThugtvPage from "./pages/ThugtvPage";
 import { buildTheme, loadPrefs, savePrefs, type ThemePrefs } from "./theme";
 
 type Page = "buscar" | "biblioteca" | "descargas" | "ajustes";
@@ -140,6 +141,8 @@ export default function App() {
       <YoutubePage result={r} jobs={jobs} onBack={onBack} onQueued={() => setPage("descargas")} />
     ) : r.source === "pelisforte" ? (
       <PelisPage result={r} jobs={jobs} onBack={onBack} onQueued={() => setPage("descargas")} />
+    ) : r.source === "thugtv" ? (
+      <ThugtvPage result={r} jobs={jobs} onBack={onBack} onQueued={() => setPage("descargas")} />
     ) : (
       <AnimePage result={r} jobs={jobs} onBack={onBack} onQueued={() => setPage("descargas")} />
     );

@@ -1100,3 +1100,14 @@ async fn resolve_provider_errors_become_options_and_resolve_errors() {
         Err(JkError::NotFound(_))
     ));
 }
+
+#[test]
+fn settings_default_for_thugtv() {
+    use remo_lib::settings::Settings;
+    let old = r#"{"library_dir":"/mnt/media/Anime","jellyfin_layout":false}"#;
+    let s = serde_json::from_str::<Settings>(old).unwrap().sanitized();
+    let tv = s.source(Site::Thugtv);
+    assert!(tv.enabled);
+    assert_eq!(tv.library_dir, Path::new("/mnt/media/ThugTV"));
+    assert!(tv.jellyfin_layout);
+}

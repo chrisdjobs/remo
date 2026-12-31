@@ -2,12 +2,13 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /** Sitios que sabe leer el núcleo (jkanime y hentaijk son la misma plataforma). */
-export type Site = "jkanime" | "hentaijk" | "youtube" | "pelisforte";
+export type Site = "jkanime" | "hentaijk" | "youtube" | "pelisforte" | "thugtv";
 export const SITES: { id: Site; name: string; adult: boolean }[] = [
   { id: "jkanime", name: "jkanime", adult: false },
   { id: "hentaijk", name: "HentaiJK", adult: true },
   { id: "youtube", name: "YouTube", adult: false },
   { id: "pelisforte", name: "PelisForte", adult: false },
+  { id: "thugtv", name: "ThugTV", adult: false },
 ];
 export const siteName = (s: Site) => SITES.find((x) => x.id === s)?.name ?? s;
 /** Sitio de una URL de ficha o episodio (las descargas solo guardan la URL). */
@@ -18,7 +19,9 @@ export const siteFromUrl = (url: string): Site =>
       ? "hentaijk"
       : /^https?:\/\/([a-z0-9-]+\.)?pelisforte\.se\//i.test(url)
         ? "pelisforte"
-        : "jkanime";
+        : /^https?:\/\/(www\.)?thugtv\.(cc|st)(\/|$)/i.test(url)
+          ? "thugtv"
+          : "jkanime";
 
 export type SearchResult = {
   source: Site;
@@ -168,6 +171,17 @@ export type ThugtvServerOptions = {
 };
 /** Subtítulo elegido para una descarga; `null` descarga sin subtítulos. */
 export type ThugtvSubtitleChoice = ThugtvSubtitle | null;
+/** Servidores de ThugTV en el orden en que se muestran. */
+export const THUGTV_SERVERS: { id: ThugtvServer; name: string }[] = [
+  { id: "falcon", name: "Falcon" },
+  { id: "citadel", name: "Citadel" },
+  { id: "prime", name: "Prime" },
+  { id: "poka", name: "Poka" },
+  { id: "knight", name: "Knight" },
+  { id: "velvet", name: "Velvet" },
+];
+export const thugtvServerName = (s: ThugtvServer) =>
+  THUGTV_SERVERS.find((x) => x.id === s)?.name ?? s;
 /** Datos de una descarga de ThugTV: la fuente se vuelve a resolver en cada intento. */
 export type ThugtvJob = {
   url: string;
@@ -177,12 +191,13 @@ export type ThugtvJob = {
   height: number;
 };
 
-/** Sitios activos en los ajustes (jkanime siempre lo está; YouTube y PelisForte por defecto). */
+/** Sitios activos en los ajustes (jkanime siempre lo está; YouTube, PelisForte y ThugTV por defecto). */
 export const enabledSites = (s: Settings | null): Site[] =>
   SITES.filter((x) =>
     x.id === "jkanime"
       ? true
-      : (s?.sources[x.id]?.enabled ?? (x.id === "youtube" || x.id === "pelisforte")),
+      : (s?.sources[x.id]?.enabled ??
+        (x.id === "youtube" || x.id === "pelisforte" || x.id === "thugtv")),
   ).map((x) => x.id);
 
 /** Un anime encontrado en la carpeta de la biblioteca de una fuente. */

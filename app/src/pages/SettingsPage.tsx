@@ -102,7 +102,9 @@ export default function SettingsPage({ settings, onSettingsChange, tools, onTool
                       ? "Vídeos y playlists de YouTube en MP4 o solo audio. Al activarlo aparece en el selector de la búsqueda."
                       : id === "pelisforte"
                         ? "Películas en español latino, castellano o subtituladas. Al activarlo aparece en el selector de la búsqueda."
-                        : undefined
+                        : id === "thugtv"
+                          ? "Películas y series en varios servidores. Al activarlo aparece en el selector de la búsqueda."
+                          : undefined
                 }
               >
                 <Switch label={name} checked={src.enabled} onChange={(_, d) => saveSource(id, { enabled: d.checked })} />
@@ -127,9 +129,13 @@ export default function SettingsPage({ settings, onSettingsChange, tools, onTool
                 {id !== "youtube" && id !== "pelisforte" && (
                   <Field
                     hint={
-                      src.jellyfin_layout
-                        ? "Se guarda como <carpeta>/<Anime>/Season 01/<Anime> - S01E01.mp4, lo que espera Jellyfin."
-                        : "Se guarda como <carpeta>/<Anime>/<Anime> - 01.mp4, sin carpetas de temporada."
+                      id === "thugtv"
+                        ? src.jellyfin_layout
+                          ? "Series: <carpeta>/<Serie>/Season 01/<Serie> - S01E01.mp4, lo que espera Jellyfin. Las películas siempre se guardan en <carpeta>/<Título (Año)>/<Título (Año)>.mp4."
+                          : "Series: <carpeta>/<Serie>/<Serie> - 01.mp4, sin carpetas de temporada. Las películas siempre se guardan en <carpeta>/<Título (Año)>/<Título (Año)>.mp4."
+                        : src.jellyfin_layout
+                          ? "Se guarda como <carpeta>/<Anime>/Season 01/<Anime> - S01E01.mp4, lo que espera Jellyfin."
+                          : "Se guarda como <carpeta>/<Anime>/<Anime> - 01.mp4, sin carpetas de temporada."
                     }
                   >
                     <Switch
